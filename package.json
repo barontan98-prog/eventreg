@@ -1,0 +1,1 @@
+{"name":"eventreg","version":"0.1.0","private":true,"scripts":{"dev":"next dev","build":"next build","start":"next start"},"dependencies":{"next":"^15.5.0","react":"^19.0.0","react-dom":"^19.0.0","@supabase/supabase-js":"^2.49.0","qrcode":"^1.5.4","jszip":"^3.10.1","xlsx":"^0.18.5","@zxing/browser":"^0.1.5"}}
