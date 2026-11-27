@@ -1,3 +1,15 @@
+# EventReg v0.01.3 patch
+
+Upgrade from v0.01.2: replace app/page.js, app/ticket.js, app/style.css, app/api/eventreg/route.js, package.json and README.md in GitHub. No new SQL migration or environment variables are required.
+
+- Event configuration: Organisation and Inviter type share a separate row; category override controls removed. Saving event settings clears old category overrides and restores the existing automatic category rules (General for self-registration or Trainee Guest for inviter registration if present; otherwise first configured category). Until settings are saved, existing overrides remain in force. Existing guest categories are unchanged.
+- Ticket designer: No QR displays original artwork and is visually selected; Enable QR placement adds a preview; Confirm QR placement commits adjusted position; save all pages persists. A template still requires one attendance QR somewhere.
+- Guest register: linked trainee/awardee name is resolved server-side from existing trainee_id; unlinked records show a dash. Search and Excel export include inviter names. No inferred matching or record changes.
+
+Test on a dummy event before live use. Full Vercel and Supabase integration not tested here.
+
+---
+
 # EventReg v0.01.1
 
 ## Upgrade an existing v0.01 installation
