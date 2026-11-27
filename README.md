@@ -42,3 +42,12 @@ QR Generator → Multi-page e-ticket designer: add 1–30 pages, reorder as need
 
 ## v0.01.4
 Replace app/page.js, app/style.css, app/api/eventreg/route.js and package.json. No migration required. Register toolbars have equal-sized controls. Delete All targets the entire selected event, not filters, with two confirmation steps. Guest deletion invalidates the pass and clears the guest's allocation; attendance log foreign keys become null. Inviter deletion is restricted by the existing foreign key when linked guests exist (including bulk deletion, which fails atomically). Export current tab exports filtered guest rows; Export allocations now includes remaining places and guest names.
+
+## v0.01.5 update from v0.01.4
+
+1. Back up the database and run `migration_v0.01.5.sql` in Supabase SQL Editor before deploying. It adds the event-scoped `save_admin_guest` RPC and preserves existing rows.
+2. Replace `app/page.js`, `app/style.css`, `app/ticket.js`, `app/api/eventreg/route.js`, `package.json`, `schema.sql`, `README.md`, and add the migration. No new environment variables.
+3. Deploy and test with dummy data. Manual Add/Edit supports optional inviter selection; assigning a new inviter consumes quota, even for simultaneous public registrations. Raise quota in the nominal roll for extra guests. Excel imports are unchanged.
+4. The single registration link uses `form=guest`. Both legacy URLs resolve to the same page and accept registration when either legacy open flag is enabled; the single settings checkbox changes both flags. Existing categories are not rewritten. Public registration still requires an inviter.
+5. Successful registration displays the actual generated ticket pages in sequence and a PDF download button above them. No public PNG download. If no artwork is configured, a basic one-page PDF with a unique QR is provided. Missing personalised artwork triggers a retry/error, not an incorrect ticket. Admin PNG exports remain.
+6. Test old and new registration links, manual guest creation/edit and quota exhaustion, 4th December 2026 date display, mobile PDF download, multi-page preview and scanner check-in. Syntax checks only; live Vercel/Supabase and mobile browser testing pending.
