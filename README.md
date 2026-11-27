@@ -1,3 +1,7 @@
+# v0.01.6 update
+
+Replace app/page.js, app/style.css and package.json. No new SQL or environment variables. Public inviter label follows event configuration. Ticket preview shows one page at a time, with horizontal swipe, arrow buttons and keyboard navigation. PDF still contains all pages. Browser testing required.
+
 # EventReg v0.01.3 patch
 
 Upgrade from v0.01.2: replace app/page.js, app/ticket.js, app/style.css, app/api/eventreg/route.js, package.json and README.md in GitHub. No new SQL migration or environment variables are required.
