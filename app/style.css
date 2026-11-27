@@ -3,3 +3,5 @@
 
 .event-options{grid-template-columns:repeat(2,minmax(0,220px));margin-top:8px}
 @media(max-width:480px){.event-options{grid-template-columns:1fr}}
+
+.register-toolbar{align-items:center}.register-toolbar>button,.register-toolbar>.file{display:inline-flex;align-items:center;justify-content:center;width:160px;height:42px;padding:0 8px;margin:0;font-size:14px;line-height:1.2;font-weight:600;text-align:center}.danger{background:#b4232c;color:white}.danger:hover:not(:disabled){background:#941b23}.row-delete{margin-left:8px}.guest-names{white-space:normal;min-width:150px;max-width:320px;overflow-wrap:anywhere}

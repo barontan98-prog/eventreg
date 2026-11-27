@@ -35,6 +35,15 @@ export async function POST(req){try{
  if(a==='manual'){if(!uuid.test(b.id||''))throw Error('Invalid guest');const g=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).single());return Response.json(ok(await db.rpc('checkin_guest',{eid:e.id,tok:g.token,station:str(b.counter,80)||'Counter'})));}
  if(a==='list'){const rows=await all(db,'guests',e.id);if(admin){const roster=await all(db,'trainees',e.id);const names=new Map(roster.map(t=>[t.id,t.name]));return Response.json(rows.map(g=>({...g,inviter_name:names.get(g.trainee_id)||''})));}return Response.json(rows.map(({id,name,category,organisation,seat,arrived_at,counter})=>({id,name,category,organisation,seat,arrived_at,counter})));}
  if(!admin)return fail('Admin only',403);
+ if(a==='deleteRecords'){
+  if(!['guests','trainees'].includes(b.kind))throw Error('Invalid register');
+  if(b.all!==true&&!uuid.test(b.id||''))throw Error('Invalid record');
+  let query=db.from(b.kind).delete({count:'exact'}).eq('event_id',e.id);
+  if(b.all!==true)query=query.eq('id',b.id);
+  const result=await query;
+  if(result.error){if(b.kind==='trainees'&&result.error.code==='23503')throw Error('Cannot delete an inviter with registered guests. Delete their guests first.');throw Error(result.error.message);}
+  return Response.json({deleted:result.count});
+ }
  if(a==='settings'){const cats=[...new Set((b.categories||[]).map(x=>str(x,80)).filter(Boolean))];if(!cats.length||cats.length>40)throw Error('Provide 1–40 categories');const quota=Number(b.quota);if(!Number.isInteger(quota)||quota<0||quota>100)throw Error('Invalid quota');const fields=(b.fields||[]).slice(0,30).map(f=>({label:str(f.label,80),required:!!f.required,type:['text','textarea','select','radio','checkbox','number','date'].includes(f.type)?f.type:'text',options:Array.isArray(f.options)?[...new Set(f.options.map(x=>str(x,100)).filter(Boolean))].slice(0,50):[]})).filter(f=>f.label);if(new Set(fields.map(f=>f.label)).size!==fields.length)throw Error('Duplicate field label');if(fields.some(f=>['select','radio','checkbox'].includes(f.type)&&(!f.options.length||f.options.some(o=>o.includes(' | ')))))throw Error('Choice fields require options without the separator |');return Response.json(ok(await db.from('events').update({name:str(b.name)||e.name,venue:str(b.venue),event_date:str(b.event_date),categories:cats,quota,fields,inviter_label:str(b.inviter_label,40)||'Trainee',organisation_mode:['hidden','optional','required'].includes(b.organisation_mode)?b.organisation_mode:'optional',invited_category:cats.includes(b.invited_category)?b.invited_category:null,self_category:cats.includes(b.self_category)?b.self_category:null,public_open:!!b.public_open,trainee_open:!!b.trainee_open}).eq('id',e.id).select().single()));}
  if(a==='import'){if(!Array.isArray(b.rows)||!b.rows.length||b.rows.length>500)throw Error('Import 1–500 rows per batch');const rows=b.rows.map(g=>({...guestInput(g,e,str(g.category)||e.categories[0]),source:'import'}));return Response.json(ok(await db.from('guests').insert(rows).select()));}
  if(a==='trainees'){return Response.json(await all(db,'trainees',e.id));}
