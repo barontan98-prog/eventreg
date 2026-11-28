@@ -63,3 +63,6 @@ Replace app/page.js, app/style.css, app/api/eventreg/route.js and package.json. 
 ## v0.02 — Control Centre and Event Management
 
 New coordinator Overview (default after sign-in), active event summary, registration status, attendance and allocation metrics, six module shortcuts, searchable event directory with Open/Closed filters, active event highlighting, and separate create/configure sections. Counter users start at Attendance. The existing database schema, API, public registration and e-ticket rendering are unchanged. No migration or new environment variables. Replace app/page.js, app/style.css and package.json. Use npm install to refresh the lockfile if present, then deploy. Test event selection and switching, directory filters, settings save, counters, public registration and PDF download with dummy data. JavaScript/JSX parsing checked; full build and live database not tested.
+
+## v0.02.1
+Replace app/page.js, app/style.css and package.json. Active Event dropdown now includes Create Event for admins; selecting an existing event opens Event Overview, which contains configuration. Removed redundant Events tab. No SQL migration or environment changes.
