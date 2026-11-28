@@ -35,6 +35,7 @@ export async function POST(req){try{
  if(a==='manual'){if(!uuid.test(b.id||''))throw Error('Invalid guest');const g=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).single());return Response.json(ok(await db.rpc('checkin_guest',{eid:e.id,tok:g.token,station:str(b.counter,80)||'Counter'})));}
  if(a==='list'){const rows=await all(db,'guests',e.id);if(admin){const roster=await all(db,'trainees',e.id);const names=new Map(roster.map(t=>[t.id,t.name]));return Response.json(rows.map(g=>({...g,inviter_name:names.get(g.trainee_id)||''})));}return Response.json(rows.map(({id,name,category,organisation,seat,arrived_at,counter})=>({id,name,category,organisation,seat,arrived_at,counter})));}
  if(!admin)return fail('Admin only',403);
+ if(a==='deleteEvent'){if(b.confirmation!=='DELETE')return fail('Deletion confirmation required');ok(await db.rpc('delete_event_permanently',{eid:e.id}));return Response.json({deleted:true});}
  if(a==='deleteRecords'){
   if(!['guests','trainees'].includes(b.kind))throw Error('Invalid register');
   if(b.all!==true&&!uuid.test(b.id||''))throw Error('Invalid record');

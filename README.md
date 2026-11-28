@@ -66,3 +66,6 @@ New coordinator Overview (default after sign-in), active event summary, registra
 
 ## v0.02.1
 Replace app/page.js, app/style.css and package.json. Active Event dropdown now includes Create Event for admins; selecting an existing event opens Event Overview, which contains configuration. Removed redundant Events tab. No SQL migration or environment changes.
+
+## v0.02.2
+Back up Supabase and run migration_v0.02.2.sql before deploying. Replace app/page.js, app/api/eventreg/route.js, package.json, schema.sql and README.md; add the migration. Active Event includes admin-only Delete Event, listing events with individual permanent Delete buttons and double confirmation. The database function deletes guests first and cascades to remaining event-owned tables atomically. Existing data is unchanged until deletion. Sidebar order updated; Registration Forms & Link contains registration link, event configuration, ticket designer and personalised passes in that order. No environment or dependency changes. Test using dummy events, including an event with registered guests and artwork, and verify another event remains unaffected. Live database and browser tests pending.
