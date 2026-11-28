@@ -1,3 +1,7 @@
+# v0.01.7 update
+
+Replace app/page.js, app/style.css and package.json. No database migration or new dependencies. The ticket viewer uses a drag-responsive shaded paper curl, swipe and arrow navigation, and a green circled check with Successful! on registration. Browser/device testing is required.
+
 # v0.01.6 update
 
 Replace app/page.js, app/style.css and package.json. No new SQL or environment variables. Public inviter label follows event configuration. Ticket preview shows one page at a time, with horizontal swipe, arrow buttons and keyboard navigation. PDF still contains all pages. Browser testing required.
