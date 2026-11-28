@@ -17,3 +17,6 @@
 
 /* v0.02.1 navigation */
 .nav:disabled{cursor:default;opacity:.45}.nav.active:disabled{opacity:1}#event-configuration{scroll-margin-top:20px}
+
+/* v0.02.3 */
+.custom-question,.custom-column{white-space:pre-wrap;overflow-wrap:anywhere}.custom-column{min-width:140px;max-width:340px}.ticket-page-toolbar{display:flex;flex-wrap:nowrap;align-items:center;overflow-x:auto;padding-bottom:6px}.ticket-page-toolbar>button{flex:0 0 auto;white-space:nowrap;min-height:42px}.ticket-page-toolbar .page-arrow{width:42px;padding:0;font-size:20px}
