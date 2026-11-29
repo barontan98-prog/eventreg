@@ -84,3 +84,10 @@ Replace app/page.js, app/api/eventreg/route.js and package.json. No SQL migratio
 
 ## v0.04.1
 Removed duplicate page and copy/paste QR placement controls. Basic artwork upload, page ordering, fixed pages and QR placement remain. Default personalised matching uses trainee/awardee full names; existing holder matching templates remain supported. New administrator sidebar E-Ticket Readiness Check reads the saved template and fresh nominal roll/guest data, with refresh and a shortcut to artwork settings. No SQL migration or environment changes. Replace app/page.js, app/ticket.js, app/ticket-model.js, package.json and optionally README.md. Checks are configuration/filename checks, not physical scan verification.
+
+## v0.05 – Advanced nominal roll
+Back up Supabase, then run `migration_v0.05.sql` before deploying this release. Existing data is retained. Replace app/page.js, app/roster.js (new), app/api/eventreg/route.js, package.json and schema.sql in GitHub. No new environment variables.
+
+Nominal roll supports editing, custom text columns, search/status filters, bulk quota changes (up to 500), guest links opening the existing guest editor, and filtered allocation Excel export. Import preview skips duplicates and invalid rows; update existing records manually. Registration SITREP is coordinator-only and counts allocated slots, not attendance. Zero quota counts as completed. Renaming a custom column does not migrate its values. Renaming a trainee requires updating artwork filenames. Duplicate full names are rejected by the API on new edits/imports; simultaneous imports have not been concurrency tested. Existing duplicates are not removed.
+
+Syntax parsed using TypeScript JSX parser; no full Next.js build, live SQL or browser tests performed.
