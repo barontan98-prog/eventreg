@@ -1,3 +1,9 @@
+# EventReg v0.04 – Advanced e-ticket and QR management
+
+Update from v0.03: replace app/page.js, app/ticket.js, app/style.css and package.json. No new migration or environment variables.
+
+New: duplicate ticket page, copy/paste confirmed QR placement, draft readiness checks against current loaded guest records, actual saved-ticket preview, selection controls and PDF ZIP exports for all/current/selected guests. Bulk failures are recorded in FAILED_TICKETS.json and do not abort successful exports. No QR tokens are changed. Readiness check is advisory, not a guarantee of scan quality; reopen editor to refresh its guest snapshot. Test with dummy records before production.
+
 # v0.01.7 update
 
 Replace app/page.js, app/style.css and package.json. No database migration or new dependencies. The ticket viewer uses a drag-responsive shaded paper curl, swipe and arrow navigation, and a green circled check with Successful! on registration. Browser/device testing is required.
@@ -75,3 +81,6 @@ Replace app/page.js, app/ticket.js, app/style.css, app/api/eventreg/route.js and
 
 ## v0.03 — Advanced registration form builder
 Replace app/page.js, app/api/eventreg/route.js and package.json. No SQL migration: existing JSON fields/details support stable IDs. On first settings save legacy questions acquire IDs and preserve their original label as a lookup fallback. Rename, reorder, duplicate, descriptions, registry column names and live preview are supported. New submissions use IDs. Deleted questions are hidden; old responses remain until a guest record is subsequently edited (which rewrites active answers). Test with dummy data before production. No live build or database testing performed.
+
+## v0.04.1
+Removed duplicate page and copy/paste QR placement controls. Basic artwork upload, page ordering, fixed pages and QR placement remain. Default personalised matching uses trainee/awardee full names; existing holder matching templates remain supported. New administrator sidebar E-Ticket Readiness Check reads the saved template and fresh nominal roll/guest data, with refresh and a shortcut to artwork settings. No SQL migration or environment changes. Replace app/page.js, app/ticket.js, app/ticket-model.js, package.json and optionally README.md. Checks are configuration/filename checks, not physical scan verification.
