@@ -72,3 +72,6 @@ Back up Supabase and run migration_v0.02.2.sql before deploying. Replace app/pag
 
 ## v0.02.3
 Replace app/page.js, app/ticket.js, app/style.css, app/api/eventreg/route.js and package.json. No SQL migration or environment changes. Guest Registry displays columns for saved custom fields, including blank cells for earlier records. Labels support multiline text up to 500 characters. Existing answers remain keyed by exact question label; renaming a question does not migrate previous answers. Quota label follows the actual Trainee/Awardee setting. Ticket toolbar stays on one horizontally scrollable line with accessible arrows and red Delete.
+
+## v0.03 — Advanced registration form builder
+Replace app/page.js, app/api/eventreg/route.js and package.json. No SQL migration: existing JSON fields/details support stable IDs. On first settings save legacy questions acquire IDs and preserve their original label as a lookup fallback. Rename, reorder, duplicate, descriptions, registry column names and live preview are supported. New submissions use IDs. Deleted questions are hidden; old responses remain until a guest record is subsequently edited (which rewrites active answers). Test with dummy data before production. No live build or database testing performed.
