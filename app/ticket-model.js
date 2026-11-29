@@ -1,6 +1,8 @@
 export const nameKey=s=>String(s||'').normalize('NFKC').trim().toLowerCase().replace(/[\s_-]+/g,' ');
 export const fileKey=s=>nameKey(String(s).replace(/\.(png|jpe?g)$/i,''));
-export function selectAsset(page,guest,inviter){if(page.mode==='fixed')return page.fixed;const name=page.match==='holder'?guest.name:(inviter||guest.name);const key=nameKey(name);const matches=page.assets.filter(a=>a.key===key);if(matches.length!==1)throw Error(`Page artwork ${matches.length?'ambiguous':'missing'} for ${name}`);return matches[0].id;}
+export const numberKey=s=>/^\d{1,30}$/.test(String(s??'').trim())?String(s).trim().replace(/^0+(?=\d)/,''):'';
+export const artworkKey=(page,a)=>page.match==='number'?numberKey(String(a.filename||'').replace(/\.(png|jpe?g)$/i,'')):(a.key||fileKey(a.filename));
+export function selectAsset(page,guest,inviter){if(page.mode==='fixed')return page.fixed;const name=page.match==='number'?inviter?.artwork_number:page.match==='holder'?guest.name:(inviter?.name||inviter||guest.name);const key=page.match==='number'?numberKey(name):nameKey(name);if(!key)throw Error('Missing trainee/awardee artwork number');const matches=page.assets.filter(a=>artworkKey(page,a)===key);if(matches.length!==1)throw Error(`Page artwork ${matches.length?'ambiguous':'missing'} for ${name}`);return matches[0].id;}
 export function qrBox(w,h,qr){const size=Math.min(w*qr.size/100,w,h);return {size,x:Math.max(0,Math.min(w-size,w*qr.x/100)),y:Math.max(0,Math.min(h-size,h*qr.y/100))};}
 
 export function checkReadiness(config,roster,guests,label='Trainee'){
@@ -14,7 +16,7 @@ export function checkReadiness(config,roster,guests,label='Trainee'){
  for(const [i,p] of config.pages.entries()){
   const prefix=`Page ${i+1}: `;
   if(p.mode==='fixed'){if(!p.fixed)issues.push(prefix+'missing fixed artwork');pages.push({number:i+1,mode:'Fixed',uploaded:p.fixed?1:0,matched:'—',missing:p.fixed?0:1,qr:!!p.qr});continue;}
-  const assets=p.assets||[],names=p.match==='holder'?guests.map(g=>g.name):[...roster.map(t=>t.name),...guests.filter(g=>!g.trainee_id||!g.inviter_name).map(g=>g.name)];
+  const assets=p.assets||[];if(p.match==='number'){let matched=0,missing=0;const keys=new Set();for(const t of roster){const k=numberKey(t.artwork_number);if(!k){missing++;issues.push(prefix+'missing artwork number for '+t.name);continue;}if(keys.has(k))issues.push(prefix+'duplicate artwork number '+k);keys.add(k);const n=assets.filter(a=>artworkKey(p,a)===k).length;if(n===1)matched++;else{missing++;issues.push(prefix+(n?'ambiguous':'missing')+' artwork for '+t.name+' (#'+k+')');}}for(const a of assets)if(!keys.has(artworkKey(p,a)))warnings.push(prefix+'unmatched file: '+a.filename);for(const g of guests)if(!roster.some(t=>t.id===g.trainee_id))issues.push(prefix+'guest without linked inviter: '+g.name);pages.push({number:i+1,mode:'Personalised (number)',uploaded:assets.length,matched,missing,qr:!!p.qr});continue;}const names=p.match==='holder'?guests.map(g=>g.name):[...roster.map(t=>t.name),...guests.filter(g=>!g.trainee_id||!g.inviter_name).map(g=>g.name)];
   const keys=new Map();for(const name of names){const k=nameKey(name);if(!keys.has(k))keys.set(k,name);}
   let matched=0,missing=0;
   if(!assets.length)issues.push(prefix+'no personalised artwork uploaded');

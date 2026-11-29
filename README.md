@@ -91,3 +91,6 @@ Back up Supabase, then run `migration_v0.05.sql` before deploying this release. 
 Nominal roll supports editing, custom text columns, search/status filters, bulk quota changes (up to 500), guest links opening the existing guest editor, and filtered allocation Excel export. Import preview skips duplicates and invalid rows; update existing records manually. Registration SITREP is coordinator-only and counts allocated slots, not attendance. Zero quota counts as completed. Renaming a custom column does not migrate its values. Renaming a trainee requires updating artwork filenames. Duplicate full names are rejected by the API on new edits/imports; simultaneous imports have not been concurrency tested. Existing duplicates are not removed.
 
 Syntax parsed using TypeScript JSX parser; no full Next.js build, live SQL or browser tests performed.
+
+## v0.05.1
+Run migration_v0.05.1.sql after v0.05. Assign an optional Artwork number in the nominal roll or import using the Number column. Numbers are unique per event and leading zeros are ignored (001 and 1 are equivalent). Select Trainee / Awardee number as the matching method on personalised pages, upload numeric filenames and save. Existing full-name templates are unchanged. Guests without a linked inviter cannot receive number-matched artwork. Check readiness before distributing registration links.
