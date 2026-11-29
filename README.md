@@ -94,3 +94,10 @@ Syntax parsed using TypeScript JSX parser; no full Next.js build, live SQL or br
 
 ## v0.05.1
 Run migration_v0.05.1.sql after v0.05. Assign an optional Artwork number in the nominal roll or import using the Number column. Numbers are unique per event and leading zeros are ignored (001 and 1 are equivalent). Select Trainee / Awardee number as the matching method on personalised pages, upload numeric filenames and save. Existing full-name templates are unchanged. Guests without a linked inviter cannot receive number-matched artwork. Check readiness before distributing registration links.
+
+## v0.05.2 — Import confirmation repair
+- Both nominal roll and Guest Registry show the preview above the list, with a visible Confirm import button and row validation results.
+- Server preview and confirmation share validation; invalid rows are skipped when confirmed, and changed validation or database errors are shown in the preview. Recheck or cancel as needed.
+- Artwork numbers are checked for invalid formats and duplicates (including leading zeros). Full Name and Artwork Number headers are accepted alongside Name and Number.
+- First worksheet, maximum 500 data rows per file. Guest imports retain the existing unlinked guest behaviour; link via Edit afterwards. Repeated guest imports can create duplicates.
+- No new SQL migration; prior migrations through v0.05.1 must already be applied.
