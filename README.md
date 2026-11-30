@@ -115,3 +115,9 @@ Apply migration_v0.06.sql in Supabase SQL Editor before deploying, after backing
 
 ## v0.07 – Registration Counters
 Apply migration_v0.07.sql after all earlier migrations, then deploy the updated source. The Registration Counters admin tab supports create/edit/archive, personnel, category selection, remote status, 5-second heartbeat polling and counts of currently arrived guests. No throughput/rate metrics. Generate/copy an access link or access QR when creating or rotating a counter; the raw credential is shown only in the current page session and stored hashed in the database. Rotating revokes the previous link. A counter link is a bearer credential; distribute privately. Counter access is scoped to the event and assigned categories, with an atomic database check of counter status and guest arrival. Shared counter-key scans are blocked for events with active managed counters; coordinators can still check in directly. Historical legacy check-ins without counter IDs remain in existing attendance totals, not managed-counter totals. Removed counters are archived to preserve history. A network failure does not count as confirmed attendance; reconnect and inspect the guest status before retrying. Live deployment and database tests are required.
+
+## v0.07.1 – Compact counter cards
+Counter name, assigned personnel and operating status appear in one desktop row; connection status remains visible. Guest total uses a rectangular tile, with last activity and categories side by side. Mobile layout wraps. Existing counter actions and access controls are unchanged. No new SQL migration required after v0.07.
+
+## v0.07.2 – Two-row counter summary
+Guest total, last activity and categories now share the second desktop row. Smaller screens wrap for readability. No changes to counter actions, access credentials or database. No new SQL migration required.
