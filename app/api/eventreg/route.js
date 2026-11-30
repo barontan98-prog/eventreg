@@ -1,3 +1,4 @@
+import {attendanceContact} from '../../attendance-model';
 import {createClient} from '@supabase/supabase-js';
 import {nameKey,fileKey,selectAsset,numberKey,artworkKey} from '../../ticket-model';
 import {timingSafeEqual} from 'node:crypto';
@@ -31,10 +32,17 @@ export async function POST(req){try{
   const pages=[];for(const p of c.pages){const asset=selectAsset(p,g,t);const row=ok(await db.from('ticket_artwork').select('image_data').eq('event_id',e.id).eq('id',asset).single());pages.push({image:row.image_data,qr:p.qr});}return Response.json({pages});
  }
  if(!staff)return fail('Not authorised',401);
- if(a==='scan'){if(!uuid.test(b.token||''))return Response.json({status:'invalid'});return Response.json(ok(await db.rpc('checkin_guest',{eid:e.id,tok:b.token,station:str(b.counter,80)||'Counter'})));}
- if(a==='manual'){if(!uuid.test(b.id||''))throw Error('Invalid guest');const g=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).single());return Response.json(ok(await db.rpc('checkin_guest',{eid:e.id,tok:g.token,station:str(b.counter,80)||'Counter'})));}
- if(a==='list'){const rows=await all(db,'guests',e.id);if(admin){const roster=await all(db,'trainees',e.id);const names=new Map(roster.map(t=>[t.id,t.name]));return Response.json(rows.map(g=>({...g,inviter_name:names.get(g.trainee_id)||''})));}return Response.json(rows.map(({id,name,category,organisation,seat,arrived_at,counter})=>({id,name,category,organisation,seat,arrived_at,counter})));}
+ const attendanceGuest=(g,names)=>({id:g.id,name:g.name,category:g.category,organisation:g.organisation,seat:g.seat,arrived_at:g.arrived_at,counter:g.counter,arrival_method:g.arrival_method,inviter_name:names.get(g.trainee_id)||'',phone:attendanceContact(e,g,'phone'),car_plate:attendanceContact(e,g,'car_plate')});
+ if(a==='scan'||a==='manual'){
+  let token=b.token;if(a==='manual'){if(!uuid.test(b.id||''))throw Error('Invalid guest');token=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).single()).token;}
+  if(!uuid.test(token||''))return Response.json({status:'invalid'});
+  const r=ok(await db.rpc('attendance_checkin',{eid:e.id,tok:token,station:str(b.counter,80)||'Counter',method:a==='manual'?'Manual':'QR'}));
+  if(r.guest){const t=r.guest.trainee_id?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',r.guest.trainee_id).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
+ }
+ if(a==='list'){const rows=await all(db,'guests',e.id),roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name]));return Response.json(rows.map(g=>admin?{...g,...attendanceGuest(g,names)}:attendanceGuest(g,names)));}
  if(!admin)return fail('Admin only',403);
+ if(a==='undoAttendance'){if(!uuid.test(b.id||''))throw Error('Invalid guest');return Response.json({undone:ok(await db.rpc('attendance_undo',{eid:e.id,gid:b.id,station:str(b.counter,80)||'Counter'}))});}
+ if(a==='attendanceMapping'){const mapping={};for(const k of ['phone','car_plate']){const v=b.mapping?.[k]||'';if(v&&v!=='none'&&!(e.fields||[]).some(f=>(f.id||f.label)===v))throw Error('Invalid field mapping');mapping[k]=v;}return Response.json(ok(await db.from('events').update({attendance_fields:mapping}).eq('id',e.id).select().single()));}
  if(a==='deleteEvent'){if(b.confirmation!=='DELETE')return fail('Deletion confirmation required');ok(await db.rpc('delete_event_permanently',{eid:e.id}));return Response.json({deleted:true});}
  if(a==='deleteRecords'){
   if(!['guests','trainees'].includes(b.kind))throw Error('Invalid register');
