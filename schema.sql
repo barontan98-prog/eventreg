@@ -216,3 +216,7 @@ REVOKE EXECUTE ON FUNCTION public.counter_checkin(uuid,uuid,text,uuid,text) FROM
 GRANT EXECUTE ON FUNCTION public.counter_checkin(uuid,uuid,text,uuid,text) TO service_role;
 COMMIT;
 NOTIFY pgrst,'reload schema';
+BEGIN;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS sitrep_settings jsonb NOT NULL DEFAULT '{}'::jsonb;
+COMMIT;
+NOTIFY pgrst, 'reload schema';
