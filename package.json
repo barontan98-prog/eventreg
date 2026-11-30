@@ -1,11 +1,12 @@
 {
   "name": "eventreg",
-  "version": "0.9.0",
+  "version": "0.10.0",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "test:access": "node --test tests/access-model.test.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",

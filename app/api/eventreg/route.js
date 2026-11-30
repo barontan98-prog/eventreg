@@ -1,5 +1,7 @@
+import {accountActor,accountAction} from './accounts';
+import {can,eventAccess,actionPermission} from '../../access-model';
 import {validateLayout} from '../../seating-model';
-import {normaliseSettings} from '../../sitrep-model';
+import {normaliseSettings,reportData,reportText} from '../../sitrep-model';
 import {attendanceContact} from '../../attendance-model';
 import {createClient} from '@supabase/supabase-js';
 import {nameKey,fileKey,selectAsset,numberKey,artworkKey} from '../../ticket-model';
@@ -13,14 +15,23 @@ const fail=(message,status=400)=>Response.json({error:message},{status});
 const safeEvent=e=>({id:e.id,name:e.name,venue:e.venue,event_date:e.event_date,fields:e.fields,quota:e.quota,public_open:e.public_open,trainee_open:e.trainee_open,inviter_label:e.inviter_label,organisation_mode:e.organisation_mode});
 const guestInput=(g,e,category)=>{const name=str(g.name);if(!name)throw Error('Guest name required');if(!e.categories.includes(category))throw Error('Invalid category');if(e.organisation_mode==='required'&&!str(g.organisation))throw Error('Organisation is required');const details={};for(const f of e.fields||[]){const v=str(g.details?.[f.id||f.label]??g.details?.[f.legacyLabel||f.label],500);if(f.required&&!v)throw Error(f.label+' is required');if(v&&['select','radio','checkbox'].includes(f.type)){const values=f.type==='checkbox'?v.split(' | '):[v];if(values.some(x=>!(f.options||[]).includes(x)))throw Error('Invalid option for '+f.label)}if(v&&f.type==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw Error(f.label+' must be a valid email');if(v&&f.type==='tel'&&!/^[+0-9() .-]{5,40}$/.test(v))throw Error(f.label+' must be a valid phone number');if(v&&f.type==='number'&&!Number.isFinite(Number(v)))throw Error(f.label+' must be a number');details[f.id||f.label]=v}return {event_id:e.id,name,category,organisation:e.organisation_mode==='hidden'?'':str(g.organisation),seat:str(g.seat,40),details}};
 async function all(db,table,eid){let rows=[];for(let i=0;;i+=500){const r=ok(await db.from(table).select('*').eq('event_id',eid).order('id').range(i,i+499));rows.push(...r);if(r.length<500)return rows}}
-export async function POST(req){try{
- const b=await req.json(),a=b.action,key=req.headers.get('x-eventreg-key')||'',admin=equal(key,process.env.EVENTREG_ADMIN_SECRET),staff=admin||equal(key,process.env.EVENTREG_COUNTER_SECRET);
+export async function POST(req){const audit={};let response=await handle(req,audit);if(audit.actor&&audit.actor.role!=='coordinator'&&response.ok&&['saveGuest','edit','import'].includes(audit.action)){const value=await response.json(),strip=v=>{if(!v||typeof v!=='object')return v;const {token,...rest}=v;return rest};response=Response.json(Array.isArray(value)?value.map(strip):strip(value));}if(audit.actor&&audit.actor.role!=='coordinator'&&response.ok&&['settings','rosterFields','attendanceMapping'].includes(audit.action)){const {seating_layout,...value}=await response.json();response=Response.json(value);}if(audit.actor&&response.ok&&audit.write){try{let outcome='accepted',target=audit.target,event=audit.event;if(['scan','manual','counterScan','undoAttendance','usherMark','create'].includes(audit.action)){const r=await response.clone().json();if(['scan','manual','counterScan'].includes(audit.action)){outcome=r.status||outcome;target=r.guest?.id||target;}else if(audit.action==='undoAttendance')outcome=r.undone?'undone':'not_changed';else if(audit.action==='usherMark')outcome=r.guest?.seated_at?'seated':'not_seated';else if(audit.action==='create')event=r.id||event;}await audit.db.from('eventreg_user_activity').insert({actor_id:audit.actor.id,actor_name:audit.actor.name,event_id:uuid.test(event||'')?event:null,action:audit.action,outcome,target_id:uuid.test(target||'')?target:null});}catch{}}response.headers.set('Cache-Control','no-store');return response;}
+async function handle(req,audit){try{
+ const b=await req.json(),a=b.action,key=req.headers.get('x-eventreg-key')||'';let admin=false,staff=false;
  if(!process.env.SUPABASE_URL||!process.env.SUPABASE_SERVICE_ROLE_KEY)return fail('Database not configured. See README.',503);
  const db=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}});
- if(a==='login')return staff?Response.json({role:admin?'admin':'counter'}):fail('Invalid access key',401);
- if(a==='events'){if(!staff)return fail('Not authorised',401);return Response.json(ok(await db.from('events').select('*').order('created_at',{ascending:false})).map(({seating_layout,...event})=>event));}
+ const accountKey=key.startsWith('acct:'),actor=accountKey?await accountActor(db,key):null;
+ if(accountKey&&!actor)return fail('Session expired or access revoked. Sign in again.',401);
+ admin=actor?.role==='coordinator'&&!actor.must_change_password;staff=!!actor&&!actor.must_change_password;
+ audit.actor=actor;audit.db=db;audit.action=a;audit.event=uuid.test(b.event||'')?b.event:null;audit.target=b.id||b.guest?.id||b.record?.id||b.counter_id||b.usher_id||null;
+ audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountLinks','create','deleteEvent','deleteRecords','settings','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','counterSave','counterArchive','counterRotate','counterScan','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','ticketSave','artUpload'].includes(a);
+ if(typeof a==='string'&&a.startsWith('account'))return await accountAction(db,a,b,key,actor,equal(key,process.env.EVENTREG_ADMIN_SECRET));
+ if(actor?.must_change_password)return fail('Change your temporary password first',403);
+ if(a==='login')return fail('Use your individual account. Shared access keys are no longer supported.',401);
+ if(a==='events'){if(!staff)return fail('Not authorised',401);let q=db.from('events').select('*').order('created_at',{ascending:false});if(!admin)q=q.eq('id',actor.event_id);return Response.json(ok(await q).map(({seating_layout,...event})=>admin?event:{...safeEvent(event),categories:event.categories,roster_fields:can(actor,'Trainees')?event.roster_fields:[],attendance_fields:can(actor,'Attendance','edit')?event.attendance_fields:undefined,sitrep_settings:can(actor,'SITREP')?event.sitrep_settings:undefined,allow_station_links:event.allow_station_links}));} 
  if(a==='create'){if(!admin)return fail('Not authorised',401);if(!str(b.name))throw Error('Event name required');return Response.json(ok(await db.from('events').insert({name:str(b.name),venue:str(b.venue),event_date:str(b.event_date)}).select().single()));}
  if(!uuid.test(b.event||''))return fail('Invalid event');
+ if(actor&&!eventAccess(actor,b.event))return fail('Not authorised for this event',403);
  const e=ok(await db.from('events').select('*').eq('id',b.event).single());
  if(a==='publicEvent')return Response.json(safeEvent(e));
  if(a==='inviters'){if(!e.public_open&&!e.trainee_open)throw Error('Registration closed');const ts=await all(db,'trainees',e.id);return Response.json(ts.map(({id,name})=>({id,name})));}
@@ -35,10 +46,14 @@ export async function POST(req){try{
  }
  const attendanceGuest=(g,names)=>({id:g.id,counter_id:g.counter_id,name:g.name,category:g.category,organisation:g.organisation,seat:(e.seating_layout?.targets||[]).find(t=>t.id===g.seating_target)?.label||g.seat,seating_target:g.seating_target,seated_at:g.arrived_at?g.seated_at:null,arrived_at:g.arrived_at,counter:g.counter,arrival_method:g.arrival_method,inviter_name:names.get(g.trainee_id)||'',phone:attendanceContact(e,g,'phone'),car_plate:attendanceContact(e,g,'car_plate')});
  const hash=v=>createHash('sha256').update(v).digest('hex');
+ const counterLinkAllowed=e.allow_station_links!==false&&!!actor&&(actor.role==='coordinator'||can(actor,'Attendance','create')&&!actor.counter_id);
+ const usherLinkAllowed=e.allow_station_links!==false&&!!actor&&(actor.role==='coordinator'||can(actor,'Usher Dashboard','edit')&&!actor.usher_id&&!actor.zone_id);
  const counterPublic=c=>({id:c.id,name:c.name,personnel:c.personnel,categories:c.categories,status:c.status,last_seen:c.last_seen,archived:c.archived});
  if(a==='counterSession'||a==='counterScan'){
-  if(!uuid.test(b.counter_id||'')||!key||key.length>128)return fail('Invalid counter credentials',401);
-  const digest=hash(key),c=ok(await db.from('registration_counters').select('*').eq('id',b.counter_id).eq('event_id',e.id).eq('credential_hash',digest).eq('archived',false).maybeSingle());
+  if(!uuid.test(b.counter_id||''))return fail('Invalid counter credentials',401);
+  if(actor){if(!can(actor,'Attendance',a==='counterScan'?'create':'view')||(!admin&&actor.counter_id!==b.counter_id))return fail('Counter assignment required',403);}
+  else if(e.allow_station_links===false||!key||key.length>128)return fail('Counter links disabled or invalid',403);
+  let cq=db.from('registration_counters').select('*').eq('id',b.counter_id).eq('event_id',e.id).eq('archived',false);if(!actor)cq=cq.eq('credential_hash',hash(key));const c=ok(await cq.maybeSingle());const digest=c?.credential_hash;
   if(!c)return fail('Invalid or revoked counter link',401);
   if(a==='counterSession'){
    const touched=ok(await db.from('registration_counters').update({last_seen:new Date().toISOString()}).eq('id',c.id).eq('credential_hash',digest).eq('archived',false).select().maybeSingle());if(!touched)return fail('Counter link revoked',401);
@@ -51,28 +66,62 @@ export async function POST(req){try{
   if(r.guest){const t=r.guest.trainee_id?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',r.guest.trainee_id).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
  }
  if(['usherSession','usherLookup','usherSearch','usherMark'].includes(a)){
-  if(!uuid.test(b.usher_id||'')||!key||key.length>128)return fail('Invalid usher credentials',401);
-  const u=ok(await db.from('event_ushers').select('id,name,entrance').eq('event_id',e.id).eq('id',b.usher_id).eq('active',true).eq('credential_hash',hash(key)).maybeSingle());if(!u)return fail('Invalid or revoked usher link',401);
+  if(!uuid.test(b.usher_id||''))return fail('Invalid usher credentials',401);
+  if(actor){if(!can(actor,'Usher Dashboard',a==='usherMark'?'edit':'view')||(!admin&&(actor.usher_id?actor.usher_id!==b.usher_id:!can(actor,'Usher Management'))))return fail('Usher assignment required',403);}
+  else if(e.allow_station_links===false||!key||key.length>128)return fail('Usher links disabled or invalid',403);
+  let uq=db.from('event_ushers').select('id,name,entrance').eq('event_id',e.id).eq('id',b.usher_id).eq('active',true);if(!actor)uq=uq.eq('credential_hash',hash(key));const u=ok(await uq.maybeSingle());if(!u)return fail('Invalid or revoked usher link',401);
+  const zone=actor&&!admin?actor.zone_id:'';
   if(a==='usherSession')return Response.json({usher:u,event:{id:e.id,name:e.name},layout:e.seating_layout});
   const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name]));
-  const safe=g=>{if(!g)return null;const {id,name,category,seat,seating_target,seated_at,arrived_at,inviter_name}=attendanceGuest(g,names);return {id,name,category,seat,seating_target,seated_at,arrived_at,inviter_name}};
-  if(a==='usherSearch'){const q=str(b.query,100).toLowerCase();if(q.length<2)throw Error('Enter at least two characters');return Response.json((await all(db,'guests',e.id)).map(safe).filter(g=>[g.name,g.inviter_name,g.seat].join(' ').toLowerCase().includes(q)).slice(0,50));}
-  if(a==='usherMark'){if(!uuid.test(b.id||'')||typeof b.marked!=='boolean')throw Error('Invalid seating update');ok(await db.rpc('seating_mark',{eid:e.id,gid:b.id,marked:b.marked}));}
+  const safe=g=>{if(!g||zone&&g.seating_target!==zone)return null;const {id,name,category,seat,seating_target,seated_at,arrived_at,inviter_name}=attendanceGuest(g,names);return {id,name,category,seat,seating_target,seated_at,arrived_at,inviter_name}};
+  if(a==='usherSearch'){const q=str(b.query,100).toLowerCase();if(q.length<2)throw Error('Enter at least two characters');return Response.json((await all(db,'guests',e.id)).map(safe).filter(Boolean).filter(g=>[g.name,g.inviter_name,g.seat].join(' ').toLowerCase().includes(q)).slice(0,50));}
+  if(a==='usherMark'){if(!uuid.test(b.id||'')||typeof b.marked!=='boolean')throw Error('Invalid seating update');ok(await db.rpc('seating_mark_scoped',{eid:e.id,gid:b.id,marked:b.marked,zone:zone||''}));}
   const byId=!!b.id,value=byId?b.id:b.token;if(!uuid.test(value||''))return Response.json({guest:null,layout:e.seating_layout});
   const g=ok(await db.from('guests').select('*').eq('event_id',e.id).eq(byId?'id':'token',value).maybeSingle());return Response.json({guest:safe(g),layout:e.seating_layout});
  }
  if(!staff)return fail('Not authorised',401);
+ if(a==='staffSummary'){
+  if(!['Overview','SITREP','Registration Counters','Seating Management','Reports'].some(m=>can(actor,m)))return fail('Not authorised',403);
+  const overview=can(actor,'Overview')||can(actor,'SITREP')||can(actor,'Reports'),counterView=can(actor,'Registration Counters'),seatingView=can(actor,'Seating Management');
+  const gs=await all(db,'guests',e.id),ts=overview?await all(db,'trainees',e.id):[],cs=counterView||can(actor,'SITREP')?await all(db,'registration_counters',e.id):[];
+  const r={};if(overview){r.expected=gs.length;r.arrived=gs.filter(g=>g.arrived_at).length;r.trainees=ts.length;r.quota=ts.reduce((n,t)=>n+(t.quota??e.quota),0);r.registered=gs.filter(g=>g.trainee_id).length;r.categories=reportData(e,gs,ts,[],false).categories;}
+  if(counterView)r.counters=cs.filter(c=>!c.archived).map(c=>({id:c.id,name:c.name,personnel:c.personnel,status:c.status,last_seen:c.last_seen,count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length}));
+  if(seatingView||can(actor,'SITREP')){r.allocated=gs.filter(g=>g.seating_target).length;r.seated=gs.filter(g=>g.seated_at&&g.arrived_at).length;r.zones=(e.seating_layout?.targets||[]).filter(t=>t.type==='zone').map(t=>({name:t.label,capacity:t.capacity,allocated:gs.filter(g=>g.seating_target===t.id).length,seated:gs.filter(g=>g.seating_target===t.id&&g.seated_at&&g.arrived_at).length}));}
+  if(can(actor,'SITREP')){r.sitreps={};for(const reg of [false,true]){const d=reportData(e,gs,ts,cs,reg),cfg={...normaliseSettings(e.sitrep_settings),outstanding:false};r.sitreps[reg?'Registration':'Attendance']={metrics:d.metrics,percent:d.percent,categories:d.categories,byCounter:reg?[]:d.byCounter,text:reportText(e,d,cfg,reg,new Date(),true)}}r.sitrep_settings=normaliseSettings(e.sitrep_settings);}
+  return Response.json(r);
+ }
+ if(!admin){
+  if(a==='list'){
+   if(!can(actor,'Guests')&&!can(actor,'Trainees')&&!can(actor,'E-Ticket Readiness Check')&&!(can(actor,'Seating Management')&&can(actor,'Seating Management','edit'))&&!(can(actor,'Attendance')&&!actor.counter_id))return fail('Guest list access denied',403);
+   const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name])),rows=await all(db,'guests',e.id);
+   return Response.json(rows.map(g=>{const {id,name,category,seat,seating_target,seated_at,arrived_at,inviter_name}=attendanceGuest(g,names);
+    if(can(actor,'Guests')){const {token,...rest}=g;return {...rest,...attendanceGuest(g,names)}}
+    if(can(actor,'Attendance')&&!actor.counter_id)return {...attendanceGuest(g,names),trainee_id:g.trainee_id};
+    if(can(actor,'Seating Management')&&can(actor,'Seating Management','edit'))return {id,name,category,seat,seating_target,seated_at,arrived_at,inviter_name,trainee_id:g.trainee_id};
+    return {id,name,category,trainee_id:g.trainee_id,inviter_name};
+   }));
+  }
+  if(a==='ticketGet'&&can(actor,'E-Ticket Readiness Check')){const r=ok(await db.from('ticket_templates').select('config').eq('event_id',e.id).maybeSingle());return Response.json(r?.config||null);}
+  if(a==='trainees'&&!can(actor,'Trainees')&&(can(actor,'E-Ticket Readiness Check')||can(actor,'Guests')))return Response.json((await all(db,'trainees',e.id)).map(({id,name,artwork_number})=>({id,name,...(can(actor,'E-Ticket Readiness Check')?{artwork_number}:{})})));
+  if(a==='seatingGet'&&can(actor,'Usher Management')&&!can(actor,'Seating Management')){const l=e.seating_layout||{};return Response.json({name:l.name||'Venue layout',mode:l.mode||'free',width:l.width||1000,height:l.height||700,image:'',targets:[],edges:[],nodes:(l.nodes||[]).filter(n=>n.kind==='entrance')});}
+  const perm=actionPermission(a,b);if(!perm||!can(actor,perm[0],perm[1])||!can(actor,perm[0]))return fail('Permission denied',403);
+  if(['scan','manual','undoAttendance','logs'].includes(a)&&actor.counter_id)return fail('Use your assigned counter station',403);
+  if(a==='counterList'&&!['create','edit','delete'].some(v=>can(actor,'Registration Counters',v)))return fail('Use read-only counter summary',403);
+  if(a==='logs'&&!can(actor,'Attendance','edit'))return fail('Attendance log access denied',403);
+  // Existing handlers have an admin gate. Elevate only this explicitly authorised action after event and role checks.
+  admin=true;
+ }
  if(['counterList','counterSave','counterRotate','counterArchive'].includes(a)){
   if(!admin)return fail('Admin only',403);
   if(a==='counterList'){const cs=await all(db,'registration_counters',e.id),gs=await all(db,'guests',e.id),logs=await all(db,'attendance_log',e.id);return Response.json({counters:cs.map(c=>({...counterPublic(c),count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length,last_activity:logs.filter(l=>l.counter_id===c.id).reduce((v,l)=>!v||l.at>v?l.at:v,null)})),logs});}
   if(b.id&&!uuid.test(b.id))throw Error('Invalid counter');
   if(a==='counterArchive'){if(!b.id)throw Error('Select counter');ok(await db.from('registration_counters').update({archived:true,status:'Closed',last_seen:null}).eq('event_id',e.id).eq('id',b.id));return Response.json({ok:true});}
-  if(a==='counterRotate'){if(!b.id)throw Error('Select counter');const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').update({credential_hash:hash(secret),last_seen:null}).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c),secret});}
+  if(a==='counterRotate'){if(!b.id)throw Error('Select counter');const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').update({credential_hash:hash(secret),last_seen:null}).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{})});}
   const name=str(b.name,80),personnel=str(b.personnel,200),status=b.status||'Closed',categories=b.categories||[];
   if(!name||!['Open','Temporarily Closed','Closed'].includes(status)||!Array.isArray(categories)||categories.some(x=>!e.categories.includes(x)))throw Error('Invalid counter configuration');
   const data={name,personnel,status,categories:[...new Set(categories)]};
   if(b.id){const c=ok(await db.from('registration_counters').update(data).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c)});}
-  const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());return Response.json({counter:counterPublic(c),secret});
+  const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{})});
  }
  if(a==='scan'||a==='manual'){
   if(!admin){const {count,error}=await db.from('registration_counters').select('id',{count:'exact',head:true}).eq('event_id',e.id).eq('archived',false);if(error)throw Error(error.message);if(count) return fail('Use your assigned registration counter link',403);}
@@ -89,8 +138,8 @@ export async function POST(req){try{
  if(a==='seatingSave'){const layout=validateLayout(b.layout);if(layout.targets.some(t=>t.category&&!e.categories.includes(t.category)))throw Error('Unknown target category');ok(await db.rpc('seating_save_layout',{eid:e.id,layout}));return Response.json({ok:true});}
  if(a==='seatingAssign'){const entries=b.entries;if(!Array.isArray(entries)||!entries.length||entries.length>1000||entries.some(r=>!uuid.test(r.id||'')||typeof r.target!=='string'||r.target.length>80)||new Set(entries.map(r=>r.id)).size!==entries.length)throw Error('Invalid allocation batch (1–1000 distinct guests)');ok(await db.rpc('seating_assign',{eid:e.id,entries}));return Response.json({ok:true});}
  if(a==='usherList')return Response.json(ok(await db.from('event_ushers').select('id,name,entrance,active').eq('event_id',e.id).order('name')));
- if(a==='usherSave'){const name=str(b.name,100),entrance=str(b.entrance,80);if(!name||entrance&&!(e.seating_layout?.nodes||[]).some(n=>n.id===entrance&&n.kind==='entrance'))throw Error('Invalid usher configuration');const secret=randomBytes(32).toString('hex');const usher=ok(await db.from('event_ushers').insert({event_id:e.id,name,entrance,credential_hash:hash(secret)}).select('id,name,entrance,active').single());return Response.json({usher,secret});}
- if(a==='usherRotate'||a==='usherRevoke'){if(!uuid.test(b.id||''))throw Error('Invalid usher');const secret=randomBytes(32).toString('hex');const usher=ok(await db.from('event_ushers').update(a==='usherRotate'?{credential_hash:hash(secret),active:true}:{active:false}).eq('event_id',e.id).eq('id',b.id).select('id,name,entrance,active').single());return Response.json(a==='usherRotate'?{usher,secret}:{usher});}
+ if(a==='usherSave'){const name=str(b.name,100),entrance=str(b.entrance,80);if(!name||entrance&&!(e.seating_layout?.nodes||[]).some(n=>n.id===entrance&&n.kind==='entrance'))throw Error('Invalid usher configuration');const secret=randomBytes(32).toString('hex');const usher=ok(await db.from('event_ushers').insert({event_id:e.id,name,entrance,credential_hash:hash(secret)}).select('id,name,entrance,active').single());return Response.json({usher,...(usherLinkAllowed?{secret}:{})});}
+ if(a==='usherRotate'||a==='usherRevoke'){if(!uuid.test(b.id||''))throw Error('Invalid usher');const secret=randomBytes(32).toString('hex');const usher=ok(await db.from('event_ushers').update(a==='usherRotate'?{credential_hash:hash(secret),active:true}:{active:false}).eq('event_id',e.id).eq('id',b.id).select('id,name,entrance,active').single());return Response.json(a==='usherRotate'&&usherLinkAllowed?{usher,secret}:{usher});}
  if(a==='sitrepSave'){const settings=normaliseSettings(b.settings);const saved=ok(await db.from('events').update({sitrep_settings:settings}).eq('id',e.id).select('sitrep_settings').single());return Response.json(saved.sitrep_settings);}
  if(a==='undoAttendance'){if(!uuid.test(b.id||''))throw Error('Invalid guest');return Response.json({undone:ok(await db.rpc('attendance_undo',{eid:e.id,gid:b.id,station:str(b.counter,80)||'Counter'}))});}
  if(a==='attendanceMapping'){const mapping={};for(const k of ['phone','car_plate']){const v=b.mapping?.[k]||'';if(v&&v!=='none'&&!(e.fields||[]).some(f=>(f.id||f.label)===v))throw Error('Invalid field mapping');mapping[k]=v;}return Response.json(ok(await db.from('events').update({attendance_fields:mapping}).eq('id',e.id).select().single()));}
