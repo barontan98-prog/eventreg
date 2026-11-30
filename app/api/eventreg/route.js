@@ -1,7 +1,7 @@
 import {attendanceContact} from '../../attendance-model';
 import {createClient} from '@supabase/supabase-js';
 import {nameKey,fileKey,selectAsset,numberKey,artworkKey} from '../../ticket-model';
-import {timingSafeEqual} from 'node:crypto';
+import {timingSafeEqual,randomBytes,createHash} from 'node:crypto';
 export const dynamic='force-dynamic';
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const str=(v,n=200)=>String(v??'').trim().slice(0,n);
@@ -31,9 +31,38 @@ export async function POST(req){try{
   const t=g.trainee_id?ok(await db.from('trainees').select('name,artwork_number').eq('event_id',e.id).eq('id',g.trainee_id).maybeSingle()):null;
   const pages=[];for(const p of c.pages){const asset=selectAsset(p,g,t);const row=ok(await db.from('ticket_artwork').select('image_data').eq('event_id',e.id).eq('id',asset).single());pages.push({image:row.image_data,qr:p.qr});}return Response.json({pages});
  }
+ const attendanceGuest=(g,names)=>({id:g.id,counter_id:g.counter_id,name:g.name,category:g.category,organisation:g.organisation,seat:g.seat,arrived_at:g.arrived_at,counter:g.counter,arrival_method:g.arrival_method,inviter_name:names.get(g.trainee_id)||'',phone:attendanceContact(e,g,'phone'),car_plate:attendanceContact(e,g,'car_plate')});
+ const hash=v=>createHash('sha256').update(v).digest('hex');
+ const counterPublic=c=>({id:c.id,name:c.name,personnel:c.personnel,categories:c.categories,status:c.status,last_seen:c.last_seen,archived:c.archived});
+ if(a==='counterSession'||a==='counterScan'){
+  if(!uuid.test(b.counter_id||'')||!key||key.length>128)return fail('Invalid counter credentials',401);
+  const digest=hash(key),c=ok(await db.from('registration_counters').select('*').eq('id',b.counter_id).eq('event_id',e.id).eq('credential_hash',digest).eq('archived',false).maybeSingle());
+  if(!c)return fail('Invalid or revoked counter link',401);
+  if(a==='counterSession'){
+   const touched=ok(await db.from('registration_counters').update({last_seen:new Date().toISOString()}).eq('id',c.id).eq('credential_hash',digest).eq('archived',false).select().maybeSingle());if(!touched)return fail('Counter link revoked',401);
+   const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name])),rows=await all(db,'guests',e.id);
+   return Response.json({counter:counterPublic(touched),event:safeEvent(e),expected:rows.length,arrived:rows.filter(g=>g.arrived_at).length,own:rows.filter(g=>g.arrived_at&&g.counter_id===c.id).length,rows:touched.status==='Open'?rows.filter(g=>!touched.categories.length||touched.categories.includes(g.category)).map(g=>attendanceGuest(g,names)):[]});
+  }
+  let token=b.token,method=b.method==='Manual'?'Manual':'QR';if(method==='Manual'){if(!uuid.test(b.id||''))return fail('Invalid guest');const g=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).maybeSingle());token=g?.token;}
+  if(!uuid.test(token||''))return Response.json({status:'invalid'});
+  const r=ok(await db.rpc('counter_checkin',{eid:e.id,cid:c.id,secret_hash:digest,tok:token,method}));
+  if(r.guest){const t=r.guest.trainee_id?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',r.guest.trainee_id).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
+ }
  if(!staff)return fail('Not authorised',401);
- const attendanceGuest=(g,names)=>({id:g.id,name:g.name,category:g.category,organisation:g.organisation,seat:g.seat,arrived_at:g.arrived_at,counter:g.counter,arrival_method:g.arrival_method,inviter_name:names.get(g.trainee_id)||'',phone:attendanceContact(e,g,'phone'),car_plate:attendanceContact(e,g,'car_plate')});
+ if(['counterList','counterSave','counterRotate','counterArchive'].includes(a)){
+  if(!admin)return fail('Admin only',403);
+  if(a==='counterList'){const cs=await all(db,'registration_counters',e.id),gs=await all(db,'guests',e.id),logs=await all(db,'attendance_log',e.id);return Response.json({counters:cs.map(c=>({...counterPublic(c),count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length,last_activity:logs.filter(l=>l.counter_id===c.id).reduce((v,l)=>!v||l.at>v?l.at:v,null)})),logs});}
+  if(b.id&&!uuid.test(b.id))throw Error('Invalid counter');
+  if(a==='counterArchive'){if(!b.id)throw Error('Select counter');ok(await db.from('registration_counters').update({archived:true,status:'Closed',last_seen:null}).eq('event_id',e.id).eq('id',b.id));return Response.json({ok:true});}
+  if(a==='counterRotate'){if(!b.id)throw Error('Select counter');const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').update({credential_hash:hash(secret),last_seen:null}).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c),secret});}
+  const name=str(b.name,80),personnel=str(b.personnel,200),status=b.status||'Closed',categories=b.categories||[];
+  if(!name||!['Open','Temporarily Closed','Closed'].includes(status)||!Array.isArray(categories)||categories.some(x=>!e.categories.includes(x)))throw Error('Invalid counter configuration');
+  const data={name,personnel,status,categories:[...new Set(categories)]};
+  if(b.id){const c=ok(await db.from('registration_counters').update(data).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c)});}
+  const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());return Response.json({counter:counterPublic(c),secret});
+ }
  if(a==='scan'||a==='manual'){
+  if(!admin){const {count,error}=await db.from('registration_counters').select('id',{count:'exact',head:true}).eq('event_id',e.id).eq('archived',false);if(error)throw Error(error.message);if(count) return fail('Use your assigned registration counter link',403);}
   let token=b.token;if(a==='manual'){if(!uuid.test(b.id||''))throw Error('Invalid guest');token=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).single()).token;}
   if(!uuid.test(token||''))return Response.json({status:'invalid'});
   const r=ok(await db.rpc('attendance_checkin',{eid:e.id,tok:token,station:str(b.counter,80)||'Counter',method:a==='manual'?'Manual':'QR'}));
