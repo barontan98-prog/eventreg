@@ -101,3 +101,7 @@ Run migration_v0.05.1.sql after v0.05. Assign an optional Artwork number in the 
 - Artwork numbers are checked for invalid formats and duplicates (including leading zeros). Full Name and Artwork Number headers are accepted alongside Name and Number.
 - First worksheet, maximum 500 data rows per file. Guest imports retain the existing unlinked guest behaviour; link via Edit afterwards. Repeated guest imports can create duplicates.
 - No new SQL migration; prior migrations through v0.05.1 must already be applied.
+
+
+## v0.05.3 — Schema repair
+Run migration_v0.05.3.sql in the Supabase project used by SUPABASE_URL before deploying. It safely adds the missing artwork_number column if absent, restores the number format constraint and unique index, and refreshes PostgREST. Existing conflicting values can cause the transaction to fail; resolve them rather than deleting records. Earlier migrations remain required. The API now reports actionable schema-upgrade guidance.
