@@ -1,3 +1,7 @@
+# EventReg v0.05.4 – Hide remaining guest allocation
+
+Replace app/page.js and package.json. The public registration form no longer displays the remaining guest-place count. Allocation enforcement, add-guest limits and allocation-exhausted message remain unchanged. No new SQL migration is required; previous migrations still apply.
+
 # EventReg v0.04 – Advanced e-ticket and QR management
 
 Update from v0.03: replace app/page.js, app/ticket.js, app/style.css and package.json. No new migration or environment variables.
