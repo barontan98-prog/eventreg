@@ -22,6 +22,26 @@ await check('observer summary excludes guest names, pass tokens and counter pers
 await check('registration IC guest list excludes raw ticket tokens',async()=>{const r=await invoke('list','registration_ic');assert.equal(r.status,200);assert.equal(r.body.length,2);assert(!r.body.some(g=>Object.hasOwn(g,'token')))});
 await check('registration account cannot use other counter or free-form check-in',async()=>{assert.equal((await invoke('counterSession','registration',{counter_id:C2})).status,403);assert.equal((await invoke('scan','registration',{token:G1})).status,403)});
 await check('assigned counter works with disabled bearer links, returns only assigned category',async()=>{const r=await invoke('counterSession','registration',{counter_id:C1});assert.equal(r.status,200);assert.deepEqual(r.body.rows.map(g=>g.id),[G1]);assert.equal((await invoke('counterSession','old-link',{counter_id:C1})).status,403)});
+await check('attendance config saved per event; restricted user cannot save',async()=>{
+ const config={version:1,participant:{enabled:false,label:'Awardee',verifyFields:[]},groups:[{id:'guest',label:'Guests',fallback:true,categories:[],showInviter:true,walkIn:true},{id:'lead',label:'School / District leaders',categories:['School Leader','District Leader'],fallback:false,showInviter:false,walkIn:true}]};
+ assert.equal((await invoke('attendanceConfigSave','registration',{config})).status,403);
+ const saved=await invoke('attendanceConfigSave','coordinator',{config});assert.equal(saved.status,200);assert(saved.body.categories.includes('District Leader'));assert.equal(tables.events[1].attendance_config,undefined);
+ const tid='00000000-0000-4000-8000-000000000051',code='00000000-0000-4000-8000-000000000052';tables.trainees.push({id:tid,event_id:A,name:'Inviter',code,details:{UG:'Guest'}});
+ const desk=await invoke('deskSession','coordinator');assert.equal(desk.body.trainees.length,0);assert.equal(desk.body.inviters.length,1);assert.equal(desk.body.expected,2);
+ const bad=await invoke('deskMark','coordinator',{id:tid});assert.equal(bad.body.status,'disabled');
+ assert.equal((await invoke('deskResolve','coordinator',{token:'eventreg-participant:'+code})).body.status,'disabled');
+ const htc={...config,participant:{enabled:true,label:'Awardee',verifyFields:['awards','promotion']}};
+ assert.equal((await invoke('attendanceConfigSave','coordinator',{config:htc})).status,200);
+ const found=await invoke('counterResolve','registration',{counter_id:C1,token:'eventreg-participant:'+code});assert.equal(found.body.status,'verify');assert.equal(found.body.trainee.id,tid);assert.equal(found.body.trainee.code,undefined);
+ assert.equal((await invoke('counterResolve','registration',{counter_id:C2,token:'eventreg-participant:'+code})).status,403);
+ assert.equal((await invoke('deskMark','coordinator',{id:tid,confirmedFields:['awards']})).body.status,'verification_required');
+ const marked=await invoke('deskMark','coordinator',{id:tid,confirmedFields:['awards','promotion']});assert.equal(marked.body.status,'success');
+ const configModel=load(path.join(root,'app/attendance-config.js')),report=load(path.join(root,'app/sitrep-model.js'));
+ const data=report.reportData({...tables.events[0],attendance_config:config},[{name:'A',category:'School Leader',arrived_at:'now'},{name:'B',category:'District Leader',arrived_at:'now'}],tables.trainees,[],false);
+ assert.equal(data.denominator,2);assert.equal(data.metrics.find(x=>x[0]==='School / District leaders present')[1],2);
+ assert.throws(()=>configModel.validateAttendanceConfig({...config,groups:[...config.groups,{...config.groups[1],id:'dup',label:'Duplicate'}]}));
+ tables.trainees.pop();delete tables.events[0].attendance_config;tables.events[0].categories=['Guest','VIP'];
+});
 await check('usher endpoints disabled for all identities',async()=>{for(const role of ['usher','coordinator','usher-link'])for(const action of ['usherSession','usherLookup','usherSearch','usherMark','usherList'])assert.equal((await invoke(action,role,{usher_id:U1})).status,403)});
 await check('disabled, revoked and first-login accounts denied',async()=>{assert.equal((await invoke('events','disabled')).status,401);assert.equal((await invoke('events','revoked')).status,401);assert.equal((await invoke('events','temp')).status,403)});
 await check('old shared secrets cannot access administrative APIs',async()=>{assert.equal((await invoke('login','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-counter')).status,401)});

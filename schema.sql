@@ -404,3 +404,7 @@ REVOKE EXECUTE ON FUNCTION public.attendance_trainee_mark(uuid,uuid,uuid,text,te
 GRANT EXECUTE ON FUNCTION public.attendance_trainee_mark(uuid,uuid,uuid,text,text,text,boolean),public.attendance_walkin(uuid,uuid,text,text,uuid,jsonb) TO service_role;
 COMMIT;
 NOTIFY pgrst,'reload schema';
+BEGIN;
+ALTER TABLE public.events ADD COLUMN IF NOT EXISTS attendance_config jsonb NOT NULL DEFAULT '{}'::jsonb;
+COMMIT;
+NOTIFY pgrst,'reload schema';

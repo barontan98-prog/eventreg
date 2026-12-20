@@ -2,7 +2,8 @@ import {accountActor,accountAction} from './accounts';
 import {can,eventAccess,actionPermission} from '../../access-model';
 import {validateLayout} from '../../seating-model';
 import {normaliseSettings,reportData,reportText} from '../../sitrep-model';
-import {attendanceContact,rosterAttendance,guestRsvp} from '../../attendance-model';
+import {attendanceConfig,validateAttendanceConfig,guestGroup,participantToken} from '../../attendance-config';
+import {attendanceContact,rosterAttendance,guestRsvp,detailValue} from '../../attendance-model';
 import {createClient} from '@supabase/supabase-js';
 import {nameKey,fileKey,selectAsset,numberKey,artworkKey} from '../../ticket-model';
 import {timingSafeEqual,randomBytes,createHash} from 'node:crypto';
@@ -24,12 +25,12 @@ async function handle(req,audit){try{
  if(accountKey&&!actor)return fail('Session expired or access revoked. Sign in again.',401);
  admin=actor?.role==='coordinator'&&!actor.must_change_password;staff=!!actor&&!actor.must_change_password;
  audit.actor=actor;audit.db=db;audit.action=a;audit.event=uuid.test(b.event||'')?b.event:null;audit.target=b.id||b.guest?.id||b.record?.id||b.counter_id||b.usher_id||null;
- audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountLinks','create','deleteEvent','deleteRecords','settings','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','counterSave','counterArchive','counterRotate','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','ticketSave','artUpload'].includes(a);
+ audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountLinks','create','deleteEvent','deleteRecords','settings','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','ticketSave','artUpload'].includes(a);
  if(typeof a==='string'&&a.startsWith('account'))return await accountAction(db,a,b,key,actor,equal(key,process.env.EVENTREG_ADMIN_SECRET));
  if(actor?.must_change_password)return fail('Change your temporary password first',403);
  if(typeof a==='string'&&a.startsWith('usher'))return fail('Usher module temporarily unavailable',403);
  if(a==='login')return fail('Use your individual account. Shared access keys are no longer supported.',401);
- if(a==='events'){if(!staff)return fail('Not authorised',401);let q=db.from('events').select('*').order('created_at',{ascending:false});if(!admin)q=q.eq('id',actor.event_id);return Response.json(ok(await q).map(({seating_layout,...event})=>admin?event:{...safeEvent(event),categories:event.categories,roster_fields:can(actor,'Trainees')?event.roster_fields:[],attendance_fields:can(actor,'Attendance','edit')?event.attendance_fields:undefined,sitrep_settings:can(actor,'SITREP')?event.sitrep_settings:undefined,allow_station_links:event.allow_station_links}));} 
+ if(a==='events'){if(!staff)return fail('Not authorised',401);let q=db.from('events').select('*').order('created_at',{ascending:false});if(!admin)q=q.eq('id',actor.event_id);return Response.json(ok(await q).map(({seating_layout,...event})=>admin?event:{...safeEvent(event),categories:event.categories,roster_fields:can(actor,'Trainees')||can(actor,'Attendance','edit')?event.roster_fields:[],attendance_fields:can(actor,'Attendance','edit')?event.attendance_fields:undefined,attendance_config:can(actor,'Attendance')||can(actor,'SITREP')?event.attendance_config:undefined,sitrep_settings:can(actor,'SITREP')?event.sitrep_settings:undefined,allow_station_links:event.allow_station_links}));} 
  if(a==='create'){if(!admin)return fail('Not authorised',401);if(!str(b.name))throw Error('Event name required');return Response.json(ok(await db.from('events').insert({name:str(b.name),venue:str(b.venue),event_date:str(b.event_date)}).select().single()));}
  if(!uuid.test(b.event||''))return fail('Invalid event');
  if(actor&&!eventAccess(actor,b.event))return fail('Not authorised for this event',403);
@@ -45,20 +46,31 @@ async function handle(req,audit){try{
   const t=g.trainee_id?ok(await db.from('trainees').select('name,artwork_number').eq('event_id',e.id).eq('id',g.trainee_id).maybeSingle()):null;
   const pages=[];for(const p of c.pages){const asset=selectAsset(p,g,t);const row=ok(await db.from('ticket_artwork').select('image_data').eq('event_id',e.id).eq('id',asset).single());pages.push({image:row.image_data,qr:p.qr});}return Response.json({pages});
  }
- const attendanceGuest=(g,names)=>({id:g.id,counter_id:g.counter_id,name:g.name,category:g.category,organisation:g.organisation,seat:(e.seating_layout?.targets||[]).find(t=>t.id===g.seating_target)?.label||g.seat,seating_target:g.seating_target,seated_at:g.arrived_at?g.seated_at:null,arrived_at:g.arrived_at,counter:g.counter,arrival_method:g.arrival_method,inviter_name:names.get(g.trainee_id)||'',trainee_id:g.trainee_id,rsvp:guestRsvp(e,g),designation:g.attendance_designation||'',phone:attendanceContact(e,g,'phone')||g.attendance_phone||'',car_plate:attendanceContact(e,g,'car_plate')});
+ const config=attendanceConfig(e);
+ const attendanceGuest=(g,names)=>({id:g.id,counter_id:g.counter_id,name:g.name,category:g.category,organisation:g.organisation,seat:(e.seating_layout?.targets||[]).find(t=>t.id===g.seating_target)?.label||g.seat,seating_target:g.seating_target,seated_at:g.arrived_at?g.seated_at:null,arrived_at:g.arrived_at,counter:g.counter,arrival_method:g.arrival_method,inviter_name:names.get(g.trainee_id)||'',trainee_id:g.trainee_id,rsvp:guestRsvp(e,g),designation:g.attendance_designation||detailValue(g.details,'Designation','Rank')||(e.fields||[]).filter(f=>/designation|rank/i.test(f.label||'')).map(f=>g.details?.[f.id||f.label]).find(Boolean)||'',phone:attendanceContact(e,g,'phone')||g.attendance_phone||'',car_plate:attendanceContact(e,g,'car_plate')});
  const hash=v=>createHash('sha256').update(v).digest('hex');
  const counterLinkAllowed=e.allow_station_links!==false&&!!actor&&(actor.role==='coordinator'||can(actor,'Attendance','create')&&!actor.counter_id);
  const counterPublic=c=>({id:c.id,name:c.name,personnel:c.personnel,categories:c.categories,status:c.status,last_seen:c.last_seen,archived:c.archived});
  const deskData=async(c=null)=>{
   const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name])),rows=await all(db,'guests',e.id);
   const allowed=x=>!c?.categories?.length||c.categories.includes(x.category), open=!c||c.status==='Open';
-  const ts=roster.map(t=>rosterAttendance(t,e)).filter(allowed),gs=rows.filter(allowed);
-  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories},expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>attendanceGuest(g,names)):[],trainees:open?ts:[]};
+  const allInviters=roster.map(t=>rosterAttendance(t,e)).filter(allowed),ts=config.participant.enabled?allInviters:[],gs=rows.filter(allowed);
+  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories,attendance_config:config},inviters:open?allInviters.map(({id,name})=>({id,name})):[],expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>attendanceGuest(g,names)):[],trainees:open?ts:[]};
  };
  const deskWrite=async(c=null)=>{
   const station=c?.name||str(b.counter,80)||'Counter';
   const args={eid:e.id,cid:c?.id||null,secret_hash:c?.credential_hash||null,station};
+  if(a==='deskResolve'||a==='counterResolve'){
+   if(!config.participant.enabled)return Response.json({status:'disabled'});
+   if(c&&c.status!=='Open')return Response.json({status:'closed'});
+   const code=participantToken(b.token);if(!uuid.test(code||''))return Response.json({status:'invalid'});
+   const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('code',code).maybeSingle());if(!t)return Response.json({status:'invalid'});
+   const info=rosterAttendance(t,e);if(c?.categories?.length&&!c.categories.includes(info.category))return Response.json({status:'wrong_category'});
+   return Response.json({status:'verify',trainee:info});
+  }
   if(a==='deskMark'||a==='counterTrainee'||a==='deskUndoTrainee'){
+   if(a!=='deskUndoTrainee'&&!config.participant.enabled)return Response.json({status:'disabled'});
+   if(a!=='deskUndoTrainee'&&config.participant.verifyFields.some(k=>!Array.isArray(b.confirmedFields)||!b.confirmedFields.includes(k)))return Response.json({status:'verification_required'});
    if(!uuid.test(b.id||''))throw Error('Invalid participant');
    const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('id',b.id).maybeSingle());
    if(!t)return Response.json({status:'invalid'});
@@ -66,7 +78,10 @@ async function handle(req,audit){try{
    const r=ok(await db.rpc('attendance_trainee_mark',{...args,tid:t.id,category:info.category,undo:a==='deskUndoTrainee'}));
    if(r.trainee)r.trainee=rosterAttendance(r.trainee,e);return Response.json(r);
   }
-  const g=b.guest||{},entry=guestInput(g,e,str(g.category)),inviter=g.trainee_id||null;
+  const g=b.guest||{},group=guestGroup(config,str(g.category));
+  if(!group?.walkIn)return fail('Walk-in registration disabled for this group',403);
+  if(!group.showInviter&&g.trainee_id)return fail('This group does not accept an inviter',400);
+  const entry=guestInput(g,!group.showInviter&&e.organisation_mode==='hidden'?{...e,organisation_mode:'optional'}:e,str(g.category)),inviter=g.trainee_id||null;
   if(inviter&&!uuid.test(inviter))throw Error('Invalid inviter');
   if(inviter&&c?.categories?.length){const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('id',inviter).maybeSingle());if(!t||!c.categories.includes(rosterAttendance(t,e).category))return fail('Inviter not assigned to this counter',403);}
   entry.attendance_phone=str(g.attendance_phone,40);entry.attendance_designation=str(g.attendance_designation,100);
@@ -74,11 +89,11 @@ async function handle(req,audit){try{
   const r=ok(await db.rpc('attendance_walkin',{...args,inviter,entry}));
   if(r.guest){const t=inviter?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',inviter).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
  };
- if(['deskSession','deskMark','deskUndoTrainee','deskWalkin'].includes(a)){
+ if(['deskSession','deskMark','deskUndoTrainee','deskWalkin','deskResolve'].includes(a)){
   if(!staff||!can(actor,'Attendance',a==='deskSession'?'view':a==='deskUndoTrainee'?'edit':'create')||(!admin&&actor.counter_id))return fail('Attendance permission required',403);
   return a==='deskSession'?Response.json(await deskData()):await deskWrite();
  }
- if(['counterSession','counterScan','counterTrainee','counterWalkin'].includes(a)){
+ if(['counterSession','counterScan','counterTrainee','counterWalkin','counterResolve'].includes(a)){
   if(!uuid.test(b.counter_id||''))return fail('Invalid counter credentials',401);
   if(actor){if(!can(actor,'Attendance',a==='counterSession'?'view':'create')||(!admin&&actor.counter_id!==b.counter_id))return fail('Counter assignment required',403);}
   else if(e.allow_station_links===false||!key||key.length>128)return fail('Counter links disabled or invalid',403);
@@ -88,7 +103,7 @@ async function handle(req,audit){try{
    const touched=ok(await db.from('registration_counters').update({last_seen:new Date().toISOString()}).eq('id',c.id).eq('credential_hash',digest).eq('archived',false).select().maybeSingle());if(!touched)return fail('Counter link revoked',401);
    return Response.json(await deskData(touched));
   }
-  if(a==='counterTrainee'||a==='counterWalkin')return await deskWrite(c);
+  if(a==='counterTrainee'||a==='counterWalkin'||a==='counterResolve')return await deskWrite(c);
   let token=b.token,method=b.method==='Manual'?'Manual':'QR';if(method==='Manual'){if(!uuid.test(b.id||''))return fail('Invalid guest');const g=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).maybeSingle());token=g?.token;}
   if(!uuid.test(token||''))return Response.json({status:'invalid'});
   const r=ok(await db.rpc('counter_checkin',{eid:e.id,cid:c.id,secret_hash:digest,tok:token,method}));
@@ -99,7 +114,7 @@ async function handle(req,audit){try{
   if(!['Overview','SITREP','Registration Counters','Seating Management','Reports'].some(m=>can(actor,m)))return fail('Not authorised',403);
   const overview=can(actor,'Overview')||can(actor,'SITREP')||can(actor,'Reports'),counterView=can(actor,'Registration Counters'),seatingView=can(actor,'Seating Management');
   const gs=await all(db,'guests',e.id),ts=overview?await all(db,'trainees',e.id):[],cs=counterView||can(actor,'SITREP')?await all(db,'registration_counters',e.id):[];
-  const r={};if(overview){r.expected=gs.length;r.arrived=gs.filter(g=>g.arrived_at).length;r.trainees=ts.length;r.traineeArrived=ts.filter(t=>t.arrived_at).length;r.quota=ts.reduce((n,t)=>n+(t.quota??e.quota),0);r.registered=gs.filter(g=>g.trainee_id).length;r.categories=reportData(e,gs,ts,[],false).categories;}
+  const r={};if(overview){r.expected=gs.length;r.arrived=gs.filter(g=>g.arrived_at).length;r.trainees=ts.length;r.traineeArrived=config.participant.enabled?ts.filter(t=>t.arrived_at).length:0;r.quota=ts.reduce((n,t)=>n+(t.quota??e.quota),0);r.registered=gs.filter(g=>g.trainee_id).length;r.categories=reportData(e,gs,ts,[],false).categories;}
   if(counterView)r.counters=cs.filter(c=>!c.archived).map(c=>({id:c.id,name:c.name,personnel:c.personnel,status:c.status,last_seen:c.last_seen,count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length}));
   if(seatingView||can(actor,'SITREP')){r.allocated=gs.filter(g=>g.seating_target).length;r.seated=gs.filter(g=>g.seated_at&&g.arrived_at).length;r.zones=(e.seating_layout?.targets||[]).filter(t=>t.type==='zone').map(t=>({name:t.label,capacity:t.capacity,allocated:gs.filter(g=>g.seating_target===t.id).length,seated:gs.filter(g=>g.seating_target===t.id&&g.seated_at&&g.arrived_at).length}));}
   if(can(actor,'SITREP')){r.sitreps={};for(const reg of [false,true]){const d=reportData(e,gs,ts,cs,reg),cfg={...normaliseSettings(e.sitrep_settings),outstanding:false};r.sitreps[reg?'Registration':'Attendance']={metrics:d.metrics,percent:d.percent,categories:d.categories,byCounter:reg?[]:d.byCounter,text:reportText(e,d,cfg,reg,new Date(),true)}}r.sitrep_settings=normaliseSettings(e.sitrep_settings);}
@@ -154,6 +169,11 @@ async function handle(req,audit){try{
  if(a==='seatingAssign'){const entries=b.entries;if(!Array.isArray(entries)||!entries.length||entries.length>1000||entries.some(r=>!uuid.test(r.id||'')||typeof r.target!=='string'||r.target.length>80)||new Set(entries.map(r=>r.id)).size!==entries.length)throw Error('Invalid allocation batch (1–1000 distinct guests)');ok(await db.rpc('seating_assign',{eid:e.id,entries}));return Response.json({ok:true});}
  if(a==='sitrepSave'){const settings=normaliseSettings(b.settings);const saved=ok(await db.from('events').update({sitrep_settings:settings}).eq('id',e.id).select('sitrep_settings').single());return Response.json(saved.sitrep_settings);}
  if(a==='undoAttendance'){if(!uuid.test(b.id||''))throw Error('Invalid guest');return Response.json({undone:ok(await db.rpc('attendance_undo',{eid:e.id,gid:b.id,station:str(b.counter,80)||'Counter'}))});}
+ if(a==='attendanceConfigSave'){
+  const config=validateAttendanceConfig(b.config),categories=[...new Set([...(e.categories||[]),...config.groups.flatMap(g=>g.categories)])];if(categories.length>40)throw Error('Maximum of 40 event categories');
+  const row=ok(await db.from('events').update({attendance_config:config,categories}).eq('id',e.id).select().single());
+  const {seating_layout,...rest}=row;return Response.json(rest);
+ }
  if(a==='attendanceMapping'){const mapping={};for(const k of ['phone','car_plate']){const v=b.mapping?.[k]||'';if(v&&v!=='none'&&!(e.fields||[]).some(f=>(f.id||f.label)===v))throw Error('Invalid field mapping');mapping[k]=v;}return Response.json(ok(await db.from('events').update({attendance_fields:mapping}).eq('id',e.id).select().single()));}
  if(a==='deleteEvent'){if(b.confirmation!=='DELETE')return fail('Deletion confirmation required');ok(await db.rpc('delete_event_permanently',{eid:e.id}));return Response.json({deleted:true});}
  if(a==='deleteRecords'){
