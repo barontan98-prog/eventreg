@@ -1,3 +1,27 @@
+# EventReg v0.10.1 — Workspace UI refresh
+
+This is a complete replacement source package based on EventReg v0.10. The redesign is an original, minimal dark-navigation/neutral-surface workspace with teal accents. It is inspired by the broad Linear onboarding aesthetic, not a replica of the proprietary interface. The Refero flow was gated, so its actual screens were not visible.
+
+## Upgrade from v0.10
+1. Keep your existing Supabase project, records, Vercel environment variables and GitHub repository.
+2. Back up your current source and deployment. Extract this ZIP into a new working directory, then replace the application source in your repository. Keep your own local environment configuration; never commit secret keys.
+3. Commit and push. Vercel should build the application using the existing project configuration.
+4. Sign in with the same individual Event Coordinator account and verify each workspace module.
+
+**No SQL migration or new environment variable is required if v0.10 is already installed.** This package includes existing migrations and schema for new installations or upgrades from older versions. Do not rerun schema.sql on an existing database; follow the applicable historical migration steps below.
+
+### What changed
+- Dark, labelled navigation with active-event selector, current-page indicator, event-specific awardee/trainee label, user profile, and collapsible mobile navigation.
+- Module-oriented header and overview with live registration/attendance counts, category totals, and direct access to existing modules. No check-in rate or combined processing-rate indicator has been added.
+- Consistent forms, tables, button widths, status colors and accessible focus indicators, including the public registration and account login pages.
+- No change to the existing API routes, authentication rules, role permissions, database schema, guest allocation logic, scanner handling or ticket/seating logic.
+- A lockfile and development test dependencies are included for repeatable installation and testing.
+
+### Validation
+Run `npm ci`, `npm run build`, `npm run test:access`, and `npm run test:api`. An optional mocked browser smoke test is available via `npm run test:ui` while the app is running at port 3010 (set APP_URL for another address). Install a compatible browser with Playwright or provide CHROMIUM_PATH. It uses fictional data only; it does not connect to your actual Supabase database. Real scanner devices, production deployment and live database workflows should be verified by the event team before operational use.
+
+---
+
 # EventReg v0.10 — Individual accounts and role-based access
 
 **Upgrade from v0.09 (important: authentication changes).** Back up the database and keep the previous deployment available for rollback. Apply every earlier required migration, then run `migration_v0.10.sql` in the same Supabase project used by Vercel. Fresh installations use the updated `schema.sql`. Deploy the complete source package to the existing GitHub repository. No new runtime dependencies or Supabase project are required. Enable Email/password authentication in Supabase Authentication > Providers; verify the settings in your project's dashboard. Supabase Auth manages password hashing and access tokens; the existing server-only SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are used. Never expose the service-role key to client code.

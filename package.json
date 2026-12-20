@@ -1,12 +1,14 @@
 {
   "name": "eventreg",
-  "version": "0.10.0",
+  "version": "0.10.1",
   "private": true,
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test:access": "node --test tests/access-model.test.mjs"
+    "test:access": "node --test tests/access-model.test.mjs",
+    "test:api": "node tests/api-access.mock.cjs",
+    "test:ui": "node tests/ui-smoke.cjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.49.0",
@@ -18,5 +20,9 @@
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "playwright": "^1.66.1",
+    "typescript": "^5.9.3"
   }
 }
