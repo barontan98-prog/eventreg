@@ -2,7 +2,8 @@ import {accountActor,accountAction} from './accounts';
 import {can,eventAccess,actionPermission} from '../../access-model';
 import {validateLayout} from '../../seating-model';
 import {normaliseSettings,reportData,reportText} from '../../sitrep-model';
-import {attendanceConfig,validateAttendanceConfig,guestGroup,participantToken} from '../../attendance-config';
+import {workspacePreset,validateWorkspaceConfig} from '../../workspace-config';
+import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,participantToken} from '../../attendance-config';
 import {attendanceContact,rosterAttendance,guestRsvp,detailValue} from '../../attendance-model';
 import {createClient} from '@supabase/supabase-js';
 import {nameKey,fileKey,selectAsset,numberKey,artworkKey} from '../../ticket-model';
@@ -25,16 +26,33 @@ async function handle(req,audit){try{
  if(accountKey&&!actor)return fail('Session expired or access revoked. Sign in again.',401);
  admin=actor?.role==='coordinator'&&!actor.must_change_password;staff=!!actor&&!actor.must_change_password;
  audit.actor=actor;audit.db=db;audit.action=a;audit.event=uuid.test(b.event||'')?b.event:null;audit.target=b.id||b.guest?.id||b.record?.id||b.counter_id||b.usher_id||null;
- audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountLinks','create','deleteEvent','deleteRecords','settings','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','ticketSave','artUpload'].includes(a);
+ audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountLinks','create','deleteEvent','deleteRecords','settings','workspaceSave','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','ticketSave','artUpload'].includes(a);
  if(typeof a==='string'&&a.startsWith('account'))return await accountAction(db,a,b,key,actor,equal(key,process.env.EVENTREG_ADMIN_SECRET));
  if(actor?.must_change_password)return fail('Change your temporary password first',403);
  if(typeof a==='string'&&a.startsWith('usher'))return fail('Usher module temporarily unavailable',403);
  if(a==='login')return fail('Use your individual account. Shared access keys are no longer supported.',401);
- if(a==='events'){if(!staff)return fail('Not authorised',401);let q=db.from('events').select('*').order('created_at',{ascending:false});if(!admin)q=q.eq('id',actor.event_id);return Response.json(ok(await q).map(({seating_layout,...event})=>admin?event:{...safeEvent(event),categories:event.categories,roster_fields:can(actor,'Trainees')||can(actor,'Attendance','edit')?event.roster_fields:[],attendance_fields:can(actor,'Attendance','edit')?event.attendance_fields:undefined,attendance_config:can(actor,'Attendance')||can(actor,'SITREP')?event.attendance_config:undefined,sitrep_settings:can(actor,'SITREP')?event.sitrep_settings:undefined,allow_station_links:event.allow_station_links}));} 
- if(a==='create'){if(!admin)return fail('Not authorised',401);if(!str(b.name))throw Error('Event name required');return Response.json(ok(await db.from('events').insert({name:str(b.name),venue:str(b.venue),event_date:str(b.event_date)}).select().single()));}
+ if(a==='events'){if(!staff)return fail('Not authorised',401);let q=db.from('events').select('*').order('created_at',{ascending:false});if(!admin)q=q.eq('id',actor.event_id);return Response.json(ok(await q).map(({seating_layout,...event})=>admin?event:{...safeEvent(event),categories:event.categories,roster_fields:can(actor,'Trainees')||can(actor,'Attendance','edit')?event.roster_fields:[],attendance_fields:can(actor,'Attendance','edit')?event.attendance_fields:undefined,attendance_config:can(actor,'Attendance')||can(actor,'SITREP')?event.attendance_config:undefined,workspace_config:event.workspace_config,sitrep_settings:can(actor,'SITREP')?event.sitrep_settings:undefined,allow_station_links:event.allow_station_links}));} 
+ if(a==='create'){
+  if(!admin)return fail('Not authorised',401);if(!str(b.name))throw Error('Event name required');
+  const workspace=workspacePreset(b.event_type||'custom'),row={name:str(b.name),venue:str(b.venue),event_date:str(b.event_date),workspace_config:workspace};
+  if(workspace.type!=='custom'){row.inviter_label=workspace.type==='htc'?'Awardee':'Trainee';const categories=['General','VIP','Awardee','Trainee Guest'];row.attendance_config=validateAttendanceConfig(attendancePreset(workspace.type,{inviter_label:row.inviter_label,categories}));row.categories=[...new Set([...categories,...row.attendance_config.groups.flatMap(g=>g.categories)])];}
+  return Response.json(ok(await db.from('events').insert(row).select().single()));
+ }
  if(!uuid.test(b.event||''))return fail('Invalid event');
  if(actor&&!eventAccess(actor,b.event))return fail('Not authorised for this event',403);
  const e=ok(await db.from('events').select('*').eq('id',b.event).single());
+ if(a==='workspaceSave'){
+  if(!admin)return fail('Event Coordinator only',403);
+  const config=validateWorkspaceConfig(b.config,e),patch={workspace_config:config};
+  if(b.applyAttendance===true&&config.type!=='custom'){
+   patch.attendance_config=validateAttendanceConfig(attendancePreset(config.type,e));
+   patch.categories=[...new Set([...(e.categories||[]),...patch.attendance_config.groups.flatMap(g=>g.categories)])];
+   if(patch.categories.length>40)throw Error('Maximum of 40 event categories');
+  }
+  const saved=ok(await db.from('events').update(patch).eq('id',e.id).select().single());
+  const {seating_layout,...rest}=saved;return Response.json(rest);
+ }
+
  if(a==='publicEvent')return Response.json(safeEvent(e));
  if(a==='inviters'){if(!e.public_open&&!e.trainee_open)throw Error('Registration closed');const ts=await all(db,'trainees',e.id);return Response.json(ts.map(({id,name})=>({id,name})));}
  if(a==='inviterInfo'){if(!e.public_open&&!e.trainee_open)throw Error('Registration closed');if(!uuid.test(b.inviter||''))throw Error('Select inviter');const t=ok(await db.from('trainees').select('id,quota').eq('event_id',e.id).eq('id',b.inviter).single());const {count,error}=await db.from('guests').select('id',{count:'exact',head:true}).eq('event_id',e.id).eq('trainee_id',t.id);if(error)throw Error(error.message);return Response.json({remaining:Math.max(0,(t.quota??e.quota)-count)});}

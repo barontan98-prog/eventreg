@@ -206,3 +206,8 @@ HTC participant confirmation fields are editable; staff can confirm the configur
 
 ## v0.11.2 — Dark workspace
 The screen UI adopts the StageLine dark visual style: near-black workspace, charcoal surfaces, light primary buttons and lavender accents, with high-contrast attendance states. Public registration, counter workspaces and SITREP use the same theme. QR artwork, ticket PDFs and the venue map retain their source colours. No database migration is required.
+
+## v0.12 — Configurable Event Workspace
+Apply `migration_v0.12.sql` to existing databases before upgrading. The Event Coordinator can choose a type when creating an event (HTC, CLTC, OTC or Custom), or change an existing event under **Workspace Settings**. A new non-custom event receives both the corresponding workspace and attendance templates. For existing events, applying a workspace template does not alter attendance unless the coordinator explicitly opts in when saving.
+
+Enable, hide, rename and reorder event modules. Event Overview and Workspace Settings remain accessible to the coordinator; account management remains global and role permissions are not altered. The CLTC and OTC recommended workspaces hide seating management and e-ticket readiness by default, but the modules can be restored; the HTC and Custom workspaces retain the full workspace. Hidden modules retain all data and settings. This is a presentation preference, not feature revocation or a security control: existing public registration and temporary counter links remain active according to their own settings. Refresh other staff browsers to load newly saved workspace preferences.

@@ -302,3 +302,15 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 @media screen and (max-width:720px){
  h1{font-size:24px}
 }
+/* v0.12 configurable per-event workspace */
+.workspace-config-list{display:grid;gap:8px}
+.workspace-config-row{display:grid;grid-template-columns:minmax(220px,1.3fr) minmax(160px,1fr) 110px;align-items:center;gap:16px;padding:13px 14px;background:var(--control);border:1px solid var(--line);border-radius:8px}
+.workspace-config-row.module-hidden{background:var(--surface)}
+.workspace-config-toggle{align-items:flex-start;gap:12px;color:var(--ink);margin:0}
+.workspace-config-toggle input{margin:4px 0 0;flex:none}
+.workspace-config-toggle span{min-width:0}
+.workspace-config-toggle small{display:block;color:var(--muted);font-size:12px;font-weight:400;margin-top:4px}
+.workspace-config-name{margin:0;font-size:11px;color:var(--muted)}
+.workspace-config-order{display:flex;justify-content:flex-end;align-items:center;gap:5px}
+.workspace-config-order button{width:34px;padding:5px;font-size:17px}
+@media(max-width:760px){.workspace-config-row{grid-template-columns:minmax(0,1fr) 90px;gap:10px}.workspace-config-toggle{grid-column:1/-1}.workspace-config-name{grid-column:1}.workspace-config-order{grid-column:2}.workspace-config-order .muted{font-size:11px}}

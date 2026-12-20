@@ -3,6 +3,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const event={id:'sample-event',name:'Annual Awards Ceremony',venue:'Main Auditorium',event_date:'2026-12-04',fields:[],categories:['Guest','VIP','Family','School Leader'],attendance_config:{version:1,participant:{enabled:true,label:'Awardee',verifyFields:['awards','promotion']},groups:[{id:'guest',label:'Guests',fallback:true,categories:[],showInviter:true,walkIn:true},{id:'school',label:'School leaders',fallback:false,categories:['School Leader'],showInviter:false,walkIn:true}]},quota:3,inviter_label:'Awardee',organisation_mode:'optional',public_open:true,trainee_open:true,roster_fields:[]};
+const event2={...event,id:'second-event',name:'Another event',workspace_config:{}};
 const trainees=[{id:'t1',name:'Sample Awardee',quota:3,artwork_number:'001',details:{},awards:'Service Award',promotion:'HO'}];
 const guests=[{id:'g1',name:'Sample Guest',category:'Guest',trainee_id:'t1',inviter_name:'Sample Awardee',organisation:'',seat:'A12',arrived_at:'2026-12-04T09:30:00Z',token:'mock-guest-1',details:{}},{id:'g2',name:'Sample VIP',category:'VIP',organisation:'',seat:'B01',token:'mock-guest-2',details:{}}];
 const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator',role_name:'Event Coordinator',permissions:[],active:true,event_id:null,counter_id:null,usher_id:null,zone_id:null,must_change_password:false};
@@ -12,7 +13,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const exceptions=[];page.on('pageerror', e=>exceptions.push(e.message));
   await page.route('**/api/eventreg',async route=>{
-   const b=route.request().postDataJSON();if(b.action==='attendanceConfigSave'){event.attendance_config=b.config;event.categories=[...new Set([...event.categories,...b.config.groups.flatMap(x=>x.categories)])];return route.fulfill({json:event,status:200})}const responses={accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:[event],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees:event.attendance_config.participant.enabled?trainees:[],inviters:trainees,rows:guests,expected:event.attendance_config.participant.enabled?3:2,arrived:1},deskResolve:{status:'verify',trainee:trainees[0]},accountLogout:{}};
+   const b=route.request().postDataJSON();if(b.action==='workspaceSave'){const target=b.event===event2.id?event2:event;target.workspace_config=b.config;return route.fulfill({json:target,status:200})}if(b.action==='attendanceConfigSave'){event.attendance_config=b.config;event.categories=[...new Set([...event.categories,...b.config.groups.flatMap(x=>x.categories)])];return route.fulfill({json:event,status:200})}const responses={accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:[event,event2],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees:event.attendance_config.participant.enabled?trainees:[],inviters:trainees,rows:guests,expected:event.attendance_config.participant.enabled?3:2,arrived:1},deskResolve:{status:'verify',trainee:trainees[0]},accountLogout:{}};
    await route.fulfill({json:responses[b.action]??[],status:200});
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
@@ -68,6 +69,31 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await page.getByRole('button',{name:'Menu'}).getAttribute('aria-expanded'),'false');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile workspace overflow');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/mobile-attendance.png',fullPage:true});
+  await page.setViewportSize({width:1440,height:1000});
+  const nav=page.getByRole('navigation',{name:'Workspace'});
+  await nav.getByRole('button',{name:'Workspace Settings',exact:true}).click();
+  await page.getByLabel('Event workspace template').selectOption('cltc');
+  await page.getByRole('button',{name:'Load workspace template'}).click();
+  assert.equal(await page.getByRole('checkbox',{name:'Show Seating Management'}).isChecked(),false);
+  await page.getByRole('checkbox',{name:'Show Reports'}).uncheck();
+  await page.getByLabel('Rename Attendance',{exact:true}).fill('Check-in desks');
+  await page.getByRole('button',{name:'Move Attendance up'}).click();
+  if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/workspace-settings.png',fullPage:true});
+  await page.getByRole('button',{name:'Save workspace',exact:true}).click();
+  await page.getByText('Workspace saved. The selected event now uses this configuration.').waitFor();
+  assert.equal(await nav.getByRole('button',{name:'Seating Management',exact:true}).count(),0);
+  assert.equal(await nav.getByRole('button',{name:'Reports',exact:true}).count(),0);
+  assert.equal(await nav.getByRole('button',{name:'Role & Permissions',exact:true}).count(),1);
+  await nav.getByRole('button',{name:'Check-in desks',exact:true}).click();
+  await page.getByRole('heading',{name:'Check-in desks',exact:true}).waitFor();
+  await page.getByLabel('Active Event').selectOption('second-event');
+  await nav.getByRole('button',{name:'Seating Management',exact:true}).waitFor();
+  await page.getByLabel('Active Event').selectOption('sample-event');
+  assert.equal(await nav.getByRole('button',{name:'Seating Management',exact:true}).count(),0);
+  await nav.getByRole('button',{name:'Workspace Settings',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Show Seating Management'}).check();
+  await page.getByRole('button',{name:'Save workspace',exact:true}).click();
+  await nav.getByRole('button',{name:'Seating Management',exact:true}).waitFor();
   await page.goto((process.env.APP_URL||'http://localhost:3010')+'/?event=sample-event&form=guest');
   await page.getByRole('heading',{name:'Guest Registration'}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');

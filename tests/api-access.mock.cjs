@@ -42,6 +42,25 @@ await check('attendance config saved per event; restricted user cannot save',asy
  assert.throws(()=>configModel.validateAttendanceConfig({...config,groups:[...config.groups,{...config.groups[1],id:'dup',label:'Duplicate'}]}));
  tables.trainees.pop();delete tables.events[0].attendance_config;tables.events[0].categories=['Guest','VIP'];
 });
+await check('workspace configuration is event-specific, coordinator-only and non-destructive',async()=>{
+ const model=load(path.join(root,'app/workspace-config.js'));
+ const config={...model.workspacePreset('otc'),labels:{Attendance:'Check-in desks'}};
+ const before=JSON.stringify(tables.events[0].attendance_config);
+ assert.equal((await invoke('workspaceSave','registration_ic',{config})).status,403);
+ assert.equal((await invoke('workspaceSave','observer',{config,event:B})).status,403);
+ assert.equal((await invoke('workspaceSave','coordinator',{config:{...config,modules:['Attendance']}})).status,400);
+ assert.equal((await invoke('workspaceSave','coordinator',{config:{...config,labels:{Attendance:'Sign Out'}}})).status,400);
+ const result=await invoke('workspaceSave','coordinator',{config});assert.equal(result.status,200);
+ assert.equal(result.body.workspace_config.type,'otc');assert(!result.body.workspace_config.modules.includes('Seating Management'));assert.equal(JSON.stringify(tables.events[0].attendance_config),before);
+ assert.equal(tables.events[1].workspace_config,undefined);
+ const scoped=await invoke('events','registration');assert.equal(scoped.body[0].workspace_config.labels.Attendance,'Check-in desks');
+ // UI hiding must not revoke preexisting counter permissions or delete records.
+ assert.equal((await invoke('counterSession','registration',{counter_id:C1})).status,200);
+ assert.equal(tables.guests.length,2);
+ const combined=await invoke('workspaceSave','coordinator',{config,applyAttendance:true});assert.equal(combined.status,200);assert.equal(combined.body.attendance_config.participant.enabled,false);assert(combined.body.categories.includes('District Leader'));
+ delete tables.events[0].workspace_config;delete tables.events[0].attendance_config;tables.events[0].categories=['Guest','VIP'];
+ const created=await invoke('create','coordinator',{name:'Test HTC',event_type:'htc'});assert.equal(created.status,200);assert.equal(created.body.workspace_config.type,'htc');assert.equal(created.body.attendance_config.participant.label,'Awardee');tables.events.pop();
+});
 await check('usher endpoints disabled for all identities',async()=>{for(const role of ['usher','coordinator','usher-link'])for(const action of ['usherSession','usherLookup','usherSearch','usherMark','usherList'])assert.equal((await invoke(action,role,{usher_id:U1})).status,403)});
 await check('disabled, revoked and first-login accounts denied',async()=>{assert.equal((await invoke('events','disabled')).status,401);assert.equal((await invoke('events','revoked')).status,401);assert.equal((await invoke('events','temp')).status,403)});
 await check('old shared secrets cannot access administrative APIs',async()=>{assert.equal((await invoke('login','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-counter')).status,401)});
