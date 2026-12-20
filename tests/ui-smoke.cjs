@@ -12,7 +12,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const exceptions=[];page.on('pageerror', e=>exceptions.push(e.message));
   await page.route('**/api/eventreg',async route=>{
-   const b=route.request().postDataJSON();const responses={accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:[event],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},accountLogout:{}};
+   const b=route.request().postDataJSON();const responses={accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:[event],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees,rows:guests,expected:3,arrived:1},accountLogout:{}};
    await route.fulfill({json:responses[b.action]??[],status:200});
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
@@ -38,6 +38,14 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByRole('button',{name:'Menu'}).click();
   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Attendance',exact:true}).click();
   await page.getByRole('heading',{name:'Attendance Control Centre'}).waitFor();
+  await page.getByLabel('Search by awardee name').fill('Sample');
+  await page.getByRole('button',{name:'Sample Awardee'}).click();
+  await page.getByRole('heading',{name:'Invited guests'}).waitFor();
+  assert.equal(await page.getByRole('checkbox',{name:'Present'}).isChecked(),true);
+  await page.getByRole('button',{name:'School leaders',exact:true}).click();
+  await page.getByRole('heading',{name:'SCHOOL LEADER CHECK-IN'}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'AWARDEE CHECK-IN'}).count(),0);
+  await page.getByRole('button',{name:'Participants & guests'}).click();
   assert.equal(await page.getByRole('button',{name:'Menu'}).getAttribute('aria-expanded'),'false');
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile workspace overflow');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/mobile-attendance.png',fullPage:true});
