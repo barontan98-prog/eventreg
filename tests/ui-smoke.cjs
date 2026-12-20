@@ -17,12 +17,16 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign in to EventReg'}).waitFor();
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
   await page.getByLabel('Username or email').fill('mock');
   await page.getByLabel('Password',{exact:true}).fill('mock-password');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.getByText('Attendance by category',{exact:true}).waitFor();
   await page.getByText('Sample Coordinator',{exact:true}).waitFor();
+  assert.equal(await page.locator('.workspace-sidebar').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(15, 15, 18)');
+  assert.equal(await page.locator('.overview-metrics section').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(21, 21, 25)');
   await page.locator('.overview-metrics strong').last().waitFor();
   await page.waitForFunction(()=>document.querySelector('.overview-metrics strong')?.textContent==='2');
   assert.equal(await page.locator('.overview-metrics strong').first().textContent(),'2');
@@ -41,6 +45,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByLabel('Search by awardee name').fill('Sample');
   await page.getByRole('button',{name:'Sample Awardee'}).click();
   await page.getByRole('heading',{name:'Invited guests'}).waitFor();
+  assert.equal(await page.locator('.desk-red').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(59, 28, 37)');
   assert.equal(await page.getByRole('button',{name:'Check in Awardee'}).isDisabled(),true);
   await page.getByRole('checkbox',{name:/Awards: Service Award/}).check();
   await page.getByRole('checkbox',{name:/Promotion: HO/}).check();
@@ -65,6 +70,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/mobile-attendance.png',fullPage:true});
   await page.goto((process.env.APP_URL||'http://localhost:3010')+'/?event=sample-event&form=guest');
   await page.getByRole('heading',{name:'Guest Registration'}).waitFor();
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   await page.getByLabel('Awardee',{exact:true}).selectOption('t1');
   await page.getByLabel('Full name').waitFor();
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile public form overflow');
