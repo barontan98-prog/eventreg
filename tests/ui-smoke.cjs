@@ -19,8 +19,19 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
    await route.fulfill({json:responses[b.action]??[],status:200});
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
-  await page.getByRole('heading',{name:'Sign in to EventReg'}).waitFor();
-  await page.getByText('v0.21',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Staff sign in'}).waitFor();
+  await page.getByText('v0.22',{exact:true}).waitFor();
+  await page.locator('.entry-preview').waitFor();
+  const intro=await page.locator('.entry-intro').boundingBox(),auth=await page.locator('.entry-auth').boundingBox();
+  assert(intro.x+intro.width<=auth.x,'Desktop intro and login should be side-by-side');
+  assert.equal(await page.locator('.entry-preview').evaluate(e=>getComputedStyle(e).pointerEvents),'none');
+  await page.setViewportSize({width:390,height:844});
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'Mobile login overflow');
+  const mobileIntro=await page.locator('.entry-intro').boundingBox(),mobileAuth=await page.locator('.entry-auth').boundingBox();
+  assert(mobileAuth.y>=mobileIntro.y+mobileIntro.height,'Mobile login should stack beneath the intro');
+  if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in-mobile.png',fullPage:true});
+  await page.setViewportSize({width:1440,height:1000});
+
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
@@ -37,7 +48,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.21',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.22',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'User Management',exact:true}).click();
   await page.getByRole('heading',{name:'User Management',exact:true,level:2}).waitFor();
   await page.getByRole('button',{name:'+ Add user',exact:true}).click();
