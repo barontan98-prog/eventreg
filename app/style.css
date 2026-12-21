@@ -356,6 +356,6 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 .grid-multiline,.sheet-grid td>span.grid-multiline{display:flex;flex-direction:column;align-items:stretch;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.45;min-width:0;gap:2px}
 .grid-multiline>span{display:block;white-space:normal;overflow-wrap:anywhere;min-width:0}
 
-/* v0.19: flag missing data without hiding the selection and focus outlines. */
-.sheet-grid tbody td.grid-empty-cell{background:#ee6b6e}
-.sheet-grid tbody td.grid-empty-cell.grid-selected{background:#ee6b6e;box-shadow:inset 0 0 0 1px #78a9f6}
+/* v0.19: flag selected missing information without hiding the selection and focus outlines. */
+.sheet-grid tbody td.grid-empty-cell{background:#ffcbd1}
+.sheet-grid tbody td.grid-empty-cell.grid-selected{background:#ffcbd1;box-shadow:inset 0 0 0 1px #78a9f6}

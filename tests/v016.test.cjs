@@ -28,3 +28,17 @@ for(const value of [0,false,'No','0','Award'])assert.equal(isEmptyCell({get:()=>
 assert.equal(isEmptyCell({type:'multi',get:()=>' | ; '},{}),true);
 assert.equal(isEmptyCell({listDisplay:true,get:()=>'Award | '},{}),false);
 console.log('PASS: v0.19 missing cell classification');
+
+const {isMissingDataField,shouldHighlightEmptyCell}=load('app/registry-columns.js');
+for(const label of ['Contact Number','Phone Number','Contact No.','Area','Area / Division','Division','District','Area / Division / District','Unit','School','Corps','Unit / School / Corps','RSVP','RSVP Status']){
+ const c={label,get:r=>r.value};assert.equal(shouldHighlightEmptyCell(c,{value:'  '}),true,label);assert.equal(shouldHighlightEmptyCell(c,{value:'No'}),false,label);
+}
+for(const label of ['Name','Awards','Promotion','UG','Artwork No.','Category','Seat','Organisation','Attendance','Guests','Designation','Team Awards']){
+ assert.equal(shouldHighlightEmptyCell({label,get:()=>''},{}),false,label);
+}
+for(const key of ['attendance_phone_override','registry_rsvp','registry_org:Area / Division','registry_org:Unit','detail:Unit']){
+ assert.equal(isMissingDataField({key,label:'Renamed field'}),true,key);
+}
+assert.equal(shouldHighlightEmptyCell(unit,{details:{}}),true);
+assert.equal(shouldHighlightEmptyCell(rsvp,{details:{RSVP:'No'}}),false);
+console.log('PASS: v0.19 targeted missing data highlighting and configurable column names');

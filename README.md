@@ -278,5 +278,5 @@ Award, promotion, team award and team representative cells now display each save
 - Guest-only desks display the linked awardee's name, UG, designation, area/division and unit from the current nominal roll, including when the awardee is assigned to another counter. No new database migration is required.
 
 ### v0.19 — Empty spreadsheet data cells
-- Empty cells in every shared spreadsheet registry are highlighted with `#ee6b6e`. Whitespace-only and empty multi-value fields count as blank; zero and false do not. The highlight updates as values are edited or pasted and does not cover row selectors or headers.
+- Only blank Contact Number, Area / Division / District, Unit / School / Corps and RSVP cells in shared spreadsheet registries are highlighted with `#ffcbd1`. Equivalent configured field names are recognised. Other blank cells retain the normal spreadsheet appearance. The highlight updates during editing and pasting; zero, false and recorded RSVP responses are not treated as blank.
 - No database migration or environment variable changes.

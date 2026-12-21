@@ -50,6 +50,18 @@ export function guestColumns(event,categories,trainees,showInviter=true,showSeat
 export const splitValues=v=>String(v??'').split(/[|;\n]/).map(x=>x.trim()).filter(Boolean);
 export const cellLines=(c,r)=>c.type==='multi'||c.listDisplay?splitValues(c.get(r)):[];
 export const isEmptyCell=(c,r)=>c.type==='multi'||c.listDisplay?splitValues(c.get(r)).length===0:String(c.get(r)??'').trim()==='';
+// Limit the missing-data cue to the four requested field families, including renamed
+// organisation headings. Other optional fields must retain their standard appearance.
+export function isMissingDataField(c){
+ const field=String(c.key??'').replace(/^(?:detail:|registry_org:)/,'');
+ if(['attendance_phone_override','registry_rsvp'].includes(field))return true;
+ return [c.label,field].some(name=>{
+  const v=String(name??'').trim(),compact=v.toLowerCase().replace(/[^a-z0-9]/g,'');
+  return ['Contact Number','RSVP','Area / Division','Unit'].includes(organisationField(v))||
+   ['areadivisiondistrict','areadivdistrict','unitschoolcorps','schoolunitcorps','mobilenumber','telephonenumber','handphonenumber'].includes(compact);
+ });
+}
+export const shouldHighlightEmptyCell=(c,r)=>isMissingDataField(c)&&isEmptyCell(c,r);
 export function displayCell(c,r){const v=c.get(r);if(c.type==='select')return c.options(r).find(x=>x.value===v)?.label??String(v??'');return String(v??'');}
 export function applyCell(c,r,value){
  if(c.readonly)return r;
