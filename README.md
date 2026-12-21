@@ -232,3 +232,12 @@ Guest Registry import accepts Name, Category, Inviter Name (or Awardee/Trainee),
 Registration Check In: search both awardees and guests by name or contact, or use existing QR codes; review award/promotion/team details and required confirmations. Select physically present linked guests, then use Check in Awardee + guests. The party operation is a sequence of existing idempotent check-ins (not one database transaction), and reports partial failures for retry. A guest can also arrive independently or be registered and checked in as a walk-in under an enabled group.
 
 SITREP: separate corps boards display counts for each configured award, promotion, team members, team reps, guests, and all participants; zero counts are shown. Team representative statuses indicate no representative, absent or present. Individuals are counted once per award or team category, not once across overlapping categories; use the overall count for unique attendance. Multiple representatives are supported. Staff summaries expose names only to roles with nominal-roll or attendance access. Physical scanner and simultaneous on-site check-in should be tested before the event.
+
+## v0.14.1 — Configured groups and QR consistency
+No additional Supabase migration is required after v0.14.
+- Workspace Settings → Guest categories: edit categories for the active event. A category used by a guest or counter cannot be removed until those records are reassigned. Additional check-in groups inherit the group name as category when no category is specified.
+- Enabled additional check-in groups get dedicated nominal rolls; all of their records remain accessible from the master Guest Registry. Individual deletions and scoped imports are available in group views; global Delete All is available only in the master registry.
+- The optional attendance breakdown uses configured check-in groups, rather than default raw guest categories. Turn it off in the SITREP dashboard settings.
+- Nominal-roll Artwork No. identifies a personalised e-ticket artwork filename, not a contact number. Hidden when QR tools are disabled; saved numbers remain unchanged.
+- Excel templates include reference sheets with the configured corps, awards, promotions and team awards. Fill the first Records sheet using exact configured values; the reference sheets are not imported.
+- QR scanner controls and QR check-in endpoints are disabled when QR tools or the registration module are disabled. Manual name and phone search remains available; existing QR tokens are retained for re-enabling.

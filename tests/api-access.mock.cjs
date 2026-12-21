@@ -92,6 +92,21 @@ await check('v0.14 configurable awards, promotions, team eligibility and linked 
  const data=report.reportData(saved.body,[{name:'G',category:'Guest',trainee_id:tid,arrived_at:'now'}],[t],[],false);const npcc=data.corpsReports.find(g=>g.name==='NPCC'),ncdcc=data.corpsReports.find(g=>g.name==='NCDCC');assert.equal(npcc.metrics.find(x=>x.name==='HTC Individual').arrived,1);assert.equal(npcc.metrics.find(x=>x.name==='5 Years').arrived,1);assert.equal(npcc.metrics.find(x=>x.name==='Guests').arrived,1);assert.equal(npcc.teams[0].representatives[0].name,'Sample A');assert.equal(ncdcc.teams[0].representatives.length,0);assert.equal(ncdcc.metrics.find(x=>x.name==='HTC Individual').arrived,0);
  tables.trainees.pop();tables.events[0]=prior;
 });
+await check('v0.14.1 configurable category and group setup, QR disabled and workbook reference options',async()=>{
+ const model=load(path.join(root,'app/workspace-config.js')),awards=load(path.join(root,'app/awards-model.js')),report=load(path.join(root,'app/sitrep-model.js'));
+ const prior={...tables.events[0]},other=JSON.stringify(tables.events[1]),before=JSON.stringify(tables.guests);
+ tables.events[0]={...prior,categories:[...prior.categories,'Unused legacy']};
+ const config={...model.workspacePreset('htc'),features:{qrCodes:false,guestAllocations:true}};
+ const attendance={participant:{enabled:true,label:'Awardee',verifyFields:[]},groups:[{id:'guest',label:'Guests',fallback:true},{id:'ac',label:'Area Commandants',categories:[]}]};
+ const p={config,inviterLabel:'Awardee',attendance,sitrep:{category:false},categories:['Guest','VIP']};
+ const saved=await invoke('workspaceSave','coordinator',p);assert.equal(saved.status,200);assert.deepEqual(saved.body.categories,['Guest','VIP','Area Commandants']);assert.deepEqual(saved.body.attendance_config.groups[1].categories,['Area Commandants']);
+ assert.equal((await invoke('workspaceSave','coordinator',{...p,categories:['Guest']})).status,400);
+ assert.equal((await invoke('deskResolve','coordinator',{token:'invalid'})).body.status,'qr_disabled');
+ assert.equal((await invoke('scan','coordinator',{token:'invalid'})).body.status,'qr_disabled');
+ const refs=awards.awardTemplateReferences(saved.body);assert(refs.Corps.some(x=>x['UG / Corps']==='NPCC'));assert(refs['Promotion Options'].some(x=>x.Promotion==='MAJOR'));assert(refs['Award Options'].some(x=>x.Awards==='5 YEARS'));
+ const data=report.reportData(saved.body,tables.guests,[],[],false);assert(data.categories.some(x=>x.name==='Area Commandants'));assert(!data.categories.some(x=>x.name==='VIP'));
+ assert.equal(JSON.stringify(tables.events[1]),other);assert.equal(JSON.stringify(tables.guests),before);tables.events[0]=prior;
+});
 await check('usher endpoints disabled for all identities',async()=>{for(const role of ['usher','coordinator','usher-link'])for(const action of ['usherSession','usherLookup','usherSearch','usherMark','usherList'])assert.equal((await invoke(action,role,{usher_id:U1})).status,403)});
 await check('disabled, revoked and first-login accounts denied',async()=>{assert.equal((await invoke('events','disabled')).status,401);assert.equal((await invoke('events','revoked')).status,401);assert.equal((await invoke('events','temp')).status,403)});
 await check('old shared secrets cannot access administrative APIs',async()=>{assert.equal((await invoke('login','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-counter')).status,401)});

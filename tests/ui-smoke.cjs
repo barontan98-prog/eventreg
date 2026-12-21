@@ -3,7 +3,7 @@
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const event={id:'sample-event',name:'Annual Awards Ceremony',venue:'Main Auditorium',event_date:'2026-12-04',fields:[],categories:['Guest','VIP','Family','School Leader'],attendance_config:{version:1,participant:{enabled:true,label:'Awardee',verifyFields:['awards','promotion']},groups:[{id:'guest',label:'Guests',fallback:true,categories:[],showInviter:true,walkIn:true},{id:'school',label:'School leaders',fallback:false,categories:['School Leader'],showInviter:false,walkIn:true}]},quota:3,inviter_label:'Awardee',organisation_mode:'optional',public_open:true,trainee_open:true,roster_fields:[]};
-event.workspace_config={version:1,type:'htc',modules:['Overview','SITREP','Trainees','Guests','QR Generator','E-Ticket Readiness Check','Attendance','Registration Counters','Seating Management','Reports'],labels:{},features:{qrCodes:true,guestAllocations:true},awardCatalog:{enabled:true,corps:[{name:'NPCC',awards:['Service Award','5 Years'],promotions:['HO'],teams:['NDP 2024']},{name:'NCDCC',awards:['Service Award'],promotions:['Captain'],teams:['FDG 2025']}]}};event.roster_fields=['UG','Awards','Promotion','Team Awards','Team Award Representative','Contact Number'];event.sitrep_settings={awards:true,promotion:true};
+event.workspace_config={version:1,type:'htc',modules:['Overview','SITREP','Trainees','Guests','QR Generator','E-Ticket Readiness Check','Attendance','Registration Counters','Seating Management','Reports'],labels:{},features:{qrCodes:true,guestAllocations:true},awardCatalog:{enabled:true,corps:[{name:'NPCC',awards:['Service Award','5 Years'],promotions:['HO'],teams:['NDP 2024']},{name:'NCDCC',awards:['Service Award'],promotions:['Captain'],teams:['FDG 2025']}]}};event.roster_fields=['UG','Awards','Promotion','Team Awards','Team Award Representative','Contact Number'];event.sitrep_settings={category:true,awards:true,promotion:true};
 const event2={...event,id:'second-event',name:'Another event',workspace_config:{}};
 const trainees=[{id:'t1',name:'Sample Awardee',quota:3,artwork_number:'001',details:{UG:'NPCC',Awards:'Service Award | 5 Years',Promotion:'HO','Team Awards':'NDP 2024','Team Award Representative':'NDP 2024','Contact Number':'91234567'},category:'NPCC',phone:'91234567',awards:'Service Award',promotion:'HO'}];
 const guests=[{id:'g1',name:'Sample Guest',category:'Guest',trainee_id:'t1',inviter_name:'Sample Awardee',organisation:'',seat:'A12',arrived_at:'2026-12-04T09:30:00Z',token:'mock-guest-1',details:{}},{id:'g2',name:'Sample VIP',category:'VIP',trainee_id:'t1',inviter_name:'Sample Awardee',organisation:'',seat:'B01',token:'mock-guest-2',details:{}}];
@@ -25,7 +25,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByLabel('Username or email').fill('mock');
   await page.getByLabel('Password',{exact:true}).fill('mock-password');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
-  await page.getByText('Attendance by category',{exact:true}).waitFor();
+  await page.getByText('Attendance by check-in group',{exact:true}).waitFor();
   await page.getByText('Sample Coordinator',{exact:true}).waitFor();
   assert.equal(await page.locator('.workspace-sidebar').evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(15, 15, 18)');
   assert.equal(await page.locator('.overview-metrics section').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(21, 21, 25)');
@@ -35,8 +35,15 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
+  await initialNav.getByRole('button',{name:'School leaders',exact:true}).click();
+  await page.getByRole('heading',{name:'School leaders Nominal Roll'}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'Delete All'}).count(),0);
   await initialNav.getByRole('button',{name:'Awardees',exact:true}).click();
   await page.getByRole('heading',{name:'Awardee Nominal Roll',exact:true}).waitFor();
+  await page.getByRole('columnheader',{name:'Artwork No.',exact:true}).waitFor();
+  const [template]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Template',exact:true}).click()]);
+  const wb=require('xlsx').readFile(await template.path());assert(wb.SheetNames.includes('Corps'));assert(wb.SheetNames.includes('Award Options'));assert(wb.SheetNames.includes('Promotion Options'));assert(wb.SheetNames.includes('Team Award Options'));assert(require('xlsx').utils.sheet_to_json(wb.Sheets['Promotion Options']).some(x=>x.Promotion==='HO'));
+
   await page.getByRole('button',{name:'Edit',exact:true}).click();
   await page.getByRole('heading',{name:'Award / promotion allocation'}).waitFor();
   assert.equal(await page.getByRole('group',{name:'Team Award Representative',exact:true}).getByRole('checkbox',{name:'NDP 2024'}).isChecked(),true);
@@ -67,7 +74,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByRole('checkbox',{name:'Select for check-in'}).check();
   await page.getByRole('button',{name:'Check in Awardee + 1 guest(s)',exact:true}).click();
   await page.getByText('Awardee checked in · 1 selected guest(s) confirmed',{exact:true}).waitFor();
-  await page.getByRole('button',{name:'School leaders',exact:true}).click();
+  await page.getByRole('group',{name:'Attendance groups'}).getByRole('button',{name:'School leaders',exact:true}).click();
   await page.getByRole('heading',{name:'SCHOOL LEADERS CHECK-IN'}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'AWARDEE CHECK-IN'}).count(),0);
   await page.getByRole('button',{name:'Awardees',exact:true}).click();
@@ -82,7 +89,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByRole('checkbox',{name:'Show Reports'}).uncheck();
   await page.getByRole('checkbox',{name:'Enable QR code generator and e-ticket design tools'}).uncheck();
   await page.getByRole('checkbox',{name:'Show guest allocation management in the nominal roll'}).uncheck();
-  await page.getByRole('checkbox',{name:'Category breakdown',exact:true}).uncheck();
+  await page.getByRole('checkbox',{name:'Optional check-in group breakdown',exact:true}).uncheck();
   await page.getByRole('checkbox',{name:'Registration SITREP',exact:true}).uncheck();
   await page.getByLabel('Rename Registration Check In',{exact:true}).fill('Check-in desks');
   await page.getByRole('button',{name:'Move Registration Check In up'}).click();
@@ -94,13 +101,15 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await nav.getByRole('button',{name:'Role & Permissions',exact:true}).count(),1);
   await nav.getByRole('button',{name:'Check-in desks',exact:true}).click();
   await page.getByRole('heading',{name:'Check-in desks',exact:true}).waitFor();
+  await page.getByRole('heading',{name:'GUESTS CHECK-IN',exact:true}).waitFor();
+  assert.equal(await page.getByRole('button',{name:'External QR scanner'}).count(),0);
   await nav.getByRole('button',{name:'Trainees',exact:true}).click();
   await page.getByRole('heading',{name:'Trainee Nominal Roll',exact:true}).waitFor();
   assert.equal(await page.getByRole('columnheader',{name:'Quota',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Download participant QR codes'}).count(),0);
   await nav.getByRole('button',{name:'SITREP',exact:true}).click();
   await page.getByRole('heading',{name:'Attendance SITREP',exact:true}).waitFor();
-  assert.equal(await page.getByRole('heading',{name:'Attendance by Category',exact:true}).count(),0);
+  assert.equal(await page.getByRole('heading',{name:'Attendance by Check-in Group',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Registration SITREP',exact:true}).count(),0);
   await page.getByLabel('Active Event').selectOption('second-event');
   await nav.getByRole('button',{name:'Seating Management',exact:true}).waitFor();
