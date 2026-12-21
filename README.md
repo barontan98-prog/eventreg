@@ -270,3 +270,9 @@ In SITREP → Edit layout, drag a metric or team representative card onto anothe
 
 ### v0.17.1 — multiple awards on separate lines
 Award, promotion, team award and team representative cells now display each saved entry on its own line in both spreadsheet and classic list, including legacy/free-text award columns when the catalogue is disabled. Rows grow to fit the list; pipe, semicolon and newline delimiters are interpreted for display only. Import, export and stored values are unchanged.
+
+### v0.18 — Awardee and guest check-in
+- Awardee counters show each award, team award and promotion on its own line. Review visually, select physically present linked guests and press Check In. Other participant types retain their configured verification controls.
+- Awardee guest registries open in Simplified mode: Full Name, Contact Number, RSVP and Awardee, plus attendance and any explicitly required configuration fields. Show additional fields restores the full registry; existing values and category assignments are retained.
+- The existing public guest registration link uses the selected awardee's nominal-roll ID, enforces invitation quotas and captures guest contact details. Awardee RSVP itself remains separately editable in the nominal roll; public selection of a name is not proof of identity.
+- Guest-only desks display the linked awardee's name, UG, designation, area/division and unit from the current nominal roll, including when the awardee is assigned to another counter. No new database migration is required.

@@ -1,5 +1,5 @@
 import {organisationOf,organisationField,organisationOptions,organisationLabel} from './organisation-model';
-import {normaliseRSVP,guestRsvp} from './attendance-model';
+import {normaliseRSVP,guestRsvp,primaryContactField} from './attendance-model';
 import {catalogOf,canonicalField,catalogValue,findCorps,splitList} from './awards-model';
 import {eventFeatures,qrToolsEnabled} from './workspace-config';
 // Presentation is independent of whether event catalogue validation is enabled.
@@ -31,8 +31,8 @@ export function rosterColumns(event,guests){
  cols.push(readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'));
  return cols;
 }
-export function guestColumns(event,categories,trainees,showInviter=true,showSeat=true){
- const org=organisationOf(event),cols=[column('name','Name',{required:true,width:280}),column('category','Category',{type:'select',required:true,options:()=>categories.map(v=>({value:v,label:v}))}),column('attendance_phone_override','Contact Number',{get:r=>r.attendance_phone_override??r.phone??r.attendance_phone??''})];
+export function guestColumns(event,categories,trainees,showInviter=true,showSeat=true,compact=false){
+ const primary=primaryContactField(event),org=organisationOf(event),cols=[column('name','Name',{required:true,width:280}),column('category','Category',{type:'select',required:true,options:()=>categories.map(v=>({value:v,label:v}))}),column('attendance_phone_override','Contact Number',{get:r=>r.attendance_phone_override??r.phone??r.attendance_phone??'',set:(r,v)=>({...r,attendance_phone_override:v,details:{...r.details,...Object.fromEntries((primary?[primary]:[]).map(f=>[f.id||f.label,v]))}})})];
  if(showInviter&&eventFeatures(event).guestAllocations)cols.push(column('trainee_id',event.inviter_label||'Trainee',{type:'select',options:()=>trainees.map(t=>({value:t.id,label:t.name})),get:r=>r.trainee_id||''}));
  if(event.organisation_mode!=='hidden')cols.push(column('organisation','Organisation',{required:event.organisation_mode==='required'}));
  if(showSeat)cols.push(column('seat','Seat'));
@@ -43,7 +43,9 @@ export function guestColumns(event,categories,trainees,showInviter=true,showSeat
   cols.push(column('registry_org:'+f,f==='UG'?'UG':organisationLabel(org,f),{type:'select',get,options:r=>[...new Set([...organisationOptions(org,details(r),f),...(get(r)?[get(r)]:[])])].map(v=>({value:v,label:v})),set:(r,v)=>({...r,registry_org:{...r.registry_org,[f]:v}})}));
  }
  for(const f of event.fields||[]){if(f===rsvpField)continue;const key=f.id||f.label,isRSVP=canonicalField(f.label)==='RSVP'||canonicalField(f.column)==='RSVP',opts=(f.options||[]).map(v=>({value:v,label:v}));cols.push(detail(key,f.column||f.label,{listDisplay:isAwardListField(f.label)||isAwardListField(f.column),get:r=>{const v=r.details?.[key]??r.details?.[f.legacyLabel||f.label]??'';return isRSVP&&v?normaliseRSVP(v):v},...(isRSVP?{normalise:normaliseRSVP}:{}),type:isRSVP?'select':f.type==='checkbox'?'multi':['select','radio'].includes(f.type)?'select':'text',required:!!f.required,options:()=>isRSVP?['Yes','No'].map(v=>({value:v,label:v})):opts}));}
- cols.push(readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'));return cols;
+ cols.push(readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'));
+ if(compact){const keys=['name','attendance_phone_override','registry_rsvp','trainee_id'];const extra=cols.filter(c=>c.required&&c.key!=='category'&&!keys.includes(c.key)&&!(c.key.startsWith('detail:')&&(event.fields||[]).some(f=>'detail:'+(f.id||f.label)===c.key&&f===primary)));return [...keys.map(k=>cols.find(c=>c.key===k)).filter(Boolean),...extra,cols.find(c=>c.key==='attendance')]}
+ return cols;
 }
 export const splitValues=v=>String(v??'').split(/[|;\n]/).map(x=>x.trim()).filter(Boolean);
 export const cellLines=(c,r)=>c.type==='multi'||c.listDisplay?splitValues(c.get(r)):[];

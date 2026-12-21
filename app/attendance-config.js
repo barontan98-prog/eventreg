@@ -2,13 +2,15 @@
 const clean=(v,n=80)=>String(v??'').trim().slice(0,n);
 const uniq=a=>[...new Set(a)];
 const group=(id,label,categories=[],fallback=false,showInviter=true)=>({id,label,categories,fallback,showInviter,walkIn:true,enabled:true});
+export const isAwardeeEvent=event=>/^awardee$/i.test(event?.inviter_label||event?.attendance_config?.participant?.label||'');
+export const requiredVerificationFields=(event,config=attendanceConfig(event))=>isAwardeeEvent(event)?[]:config.participant.verifyFields;
 export const participantFields=[['category','UG / Category'],['designation','Designation / Rank'],['area','Area / Division'],['unit','Unit / School'],['awards','Awards'],['team','Team Award Representative'],['promotion','Promotion']];
 export const presets=[['htc','HTC Promotion and Awards Ceremony'],['cltc','Cadet Lieutenant Course Passing Out Parade'],['otc','Officer Training Course Commissioning Parade'],['custom','Custom event']];
 export function attendancePreset(type,event={}){
  const cats=event.categories||[],school=cats.filter(c=>/school leader/i.test(c)),district=cats.filter(c=>/district leader/i.test(c));
  const schoolGroup=group('school','School leaders',school.length?school:['School Leader'],false,false);
  const guest=group('guest','Guests',[],true,true);
- const participant={enabled:type==='htc'||type==='custom',label:type==='htc'?'Awardee':event.inviter_label||'Participant',verifyFields:type==='htc'?['awards','team','promotion']:[]};
+ const participant={enabled:type==='htc'||type==='custom',label:type==='htc'?'Awardee':event.inviter_label||'Participant',verifyFields:[]};
  return {version:1,participant,groups:type==='otc'?[guest,group('leadership','School / District leaders',[...(school.length?school:['School Leader']),...(district.length?district:['District Leader'])],false,false)]:type==='custom'?[guest]:[guest,schoolGroup]};
 }
 export function defaultAttendance(event={}){

@@ -1,4 +1,4 @@
-import {normaliseRSVP} from '../../attendance-model';
+import {normaliseRSVP,inviterSummary} from '../../attendance-model';
 import {organisationRosterFields} from '../../organisation-model';
 import {accountActor,accountAction} from './accounts';
 import {can,eventAccess,actionPermission} from '../../access-model';
@@ -6,7 +6,7 @@ import {validateLayout} from '../../seating-model';
 import {normaliseSettings,reportData,reportText} from '../../sitrep-model';
 import {catalogOf,awardRosterFields,validateAwardDetails,catalogValue,canonicalField,findCorps} from '../../awards-model';
 import {workspacePreset,validateWorkspaceConfig,workspaceConfig,qrToolsEnabled} from '../../workspace-config';
-import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,activeGuest,participantFields,participantToken} from '../../attendance-config';
+import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,activeGuest,participantFields,participantToken,isAwardeeEvent,requiredVerificationFields} from '../../attendance-config';
 import {attendanceContact,rosterAttendance,guestRsvp,detailValue} from '../../attendance-model';
 import {createClient} from '@supabase/supabase-js';
 import {nameKey,fileKey,selectAsset,numberKey,artworkKey} from '../../ticket-model';
@@ -73,7 +73,7 @@ async function handle(req,audit){try{
  if(a==='publicEvent')return Response.json(safeEvent(e));
  if(a==='inviters'){if(!e.public_open&&!e.trainee_open)throw Error('Registration closed');const ts=await all(db,'trainees',e.id);return Response.json(ts.map(({id,name})=>({id,name})));}
  if(a==='inviterInfo'){if(!e.public_open&&!e.trainee_open)throw Error('Registration closed');if(!uuid.test(b.inviter||''))throw Error('Select inviter');const t=ok(await db.from('trainees').select('id,quota').eq('event_id',e.id).eq('id',b.inviter).single());const {count,error}=await db.from('guests').select('id',{count:'exact',head:true}).eq('event_id',e.id).eq('trainee_id',t.id);if(error)throw Error(error.message);return Response.json({remaining:Math.max(0,(t.quota??e.quota)-count)});}
- if(a==='publicRegister'||a==='traineeRegister'){const kind=e.public_open?'guest':'trainee';if(!e.public_open&&!e.trainee_open)throw Error('Registration closed');if(!uuid.test(b.inviter||'')||!Array.isArray(b.guests)||b.guests.length<1||b.guests.length>100)throw Error('Select an inviter and enter guest details');const configured=kind==='guest'?e.self_category:e.invited_category;const preferred=kind==='guest'?'General':'Trainee Guest';const category=e.categories.includes(configured)?configured:e.categories.includes(preferred)?preferred:e.categories[0];const entries=b.guests.map(g=>guestInput(g,e,category));const template=ok(await db.from('ticket_templates').select('config').eq('event_id',e.id).maybeSingle());const r=ok(await db.rpc('register_invited_guests',{eid:e.id,inviter:b.inviter,entries,form_kind:kind}));return Response.json({passes:r.map(({id,token,name,category,organisation,seat})=>({id,token,name,category,organisation,seat})),template:template?.config?{available:true}:null});}
+ if(a==='publicRegister'||a==='traineeRegister'){const kind=e.public_open?'guest':'trainee';if(!e.public_open&&!e.trainee_open)throw Error('Registration closed');if(!uuid.test(b.inviter||'')||!Array.isArray(b.guests)||b.guests.length<1||b.guests.length>100)throw Error('Select an inviter and enter guest details');const configured=kind==='guest'?e.self_category:e.invited_category;const preferred=kind==='guest'?'General':'Trainee Guest';const eligible=isAwardeeEvent(e)?e.categories.filter(c=>guestGroup(attendanceConfig(e),c)?.showInviter&&activeGuest(attendanceConfig(e),c)):e.categories;const category=eligible.includes(configured)?configured:eligible.includes(preferred)?preferred:eligible.find(c=>/^guests?$/i.test(c))||eligible[0];if(!category)throw Error('No guest registration category is enabled');const entries=b.guests.map(g=>{const entry=guestInput(g,e,category);if(isAwardeeEvent(e)&&g.attendance_phone_override!==undefined){const phone=str(g.attendance_phone_override,40);if(phone&&!/^[+0-9() .-]{5,40}$/.test(phone))throw Error('Invalid contact number');entry.details.__attendance_phone_override=phone;}return entry;});const template=ok(await db.from('ticket_templates').select('config').eq('event_id',e.id).maybeSingle());const r=ok(await db.rpc('register_invited_guests',{eid:e.id,inviter:b.inviter,entries,form_kind:kind}));return Response.json({passes:r.map(({id,token,name,category,organisation,seat})=>({id,token,name,category,organisation,seat})),template:template?.config?{available:true}:null});}
  if(a==='ticketFor'){
   if(!uuid.test(b.token||''))return fail('Invalid ticket',404);
   const g=ok(await db.from('guests').select('name,trainee_id').eq('event_id',e.id).eq('token',b.token).maybeSingle());if(!g)return fail('Invalid ticket',404);
@@ -89,8 +89,8 @@ async function handle(req,audit){try{
  const deskData=async(c=null)=>{
   const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name])),rows=await all(db,'guests',e.id);
   const allowed=x=>!c?.categories?.length||c.categories.includes(x.category), open=!c||c.status==='Open';
-  const allInviters=roster.map(t=>rosterAttendance(t,e)).filter(allowed),ts=config.participant.enabled?allInviters:[],gs=rows.filter(g=>allowed(g)&&activeGuest(config,g.category));
-  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories,attendance_config:config,workspace_config:e.workspace_config},inviters:open?allInviters.map(({id,name})=>({id,name})):[],expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>attendanceGuest(g,names)):[],trainees:open?ts:[]};
+  const rosterInfo=roster.map(t=>rosterAttendance(t,e)),byInviter=new Map(rosterInfo.map(t=>[t.id,t])),allInviters=rosterInfo.filter(allowed),ts=config.participant.enabled?allInviters:[],gs=rows.filter(g=>allowed(g)&&activeGuest(config,g.category));
+  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories,attendance_config:config,workspace_config:e.workspace_config},inviters:open?allInviters.map(({id,name})=>({id,name})):[],expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>({...attendanceGuest(g,names),inviter_info:guestGroup(config,g.category)?.showInviter?inviterSummary(byInviter.get(g.trainee_id)):null})):[],trainees:open?ts:[]};
  };
  const deskWrite=async(c=null)=>{
   const station=c?.name||str(b.counter,80)||'Counter';
@@ -106,7 +106,7 @@ async function handle(req,audit){try{
   }
   if(a==='deskMark'||a==='counterTrainee'||a==='deskUndoTrainee'){
    if(a!=='deskUndoTrainee'&&!config.participant.enabled)return Response.json({status:'disabled'});
-   if(a!=='deskUndoTrainee'&&config.participant.verifyFields.some(k=>!Array.isArray(b.confirmedFields)||!b.confirmedFields.includes(k)))return Response.json({status:'verification_required'});
+   if(a!=='deskUndoTrainee'&&requiredVerificationFields(e,config).some(k=>!Array.isArray(b.confirmedFields)||!b.confirmedFields.includes(k)))return Response.json({status:'verification_required'});
    if(!uuid.test(b.id||''))throw Error('Invalid participant');
    const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('id',b.id).maybeSingle());
    if(!t)return Response.json({status:'invalid'});

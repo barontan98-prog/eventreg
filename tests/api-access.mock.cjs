@@ -34,7 +34,11 @@ await check('attendance config saved per event; restricted user cannot save',asy
  assert.equal((await invoke('attendanceConfigSave','coordinator',{config:htc})).status,200);
  const found=await invoke('counterResolve','registration',{counter_id:C1,token:'eventreg-participant:'+code});assert.equal(found.body.status,'verify');assert.equal(found.body.trainee.id,tid);assert.equal(found.body.trainee.code,undefined);
  assert.equal((await invoke('counterResolve','registration',{counter_id:C2,token:'eventreg-participant:'+code})).status,403);
- assert.equal((await invoke('deskMark','coordinator',{id:tid,confirmedFields:['awards']})).body.status,'verification_required');
+ assert.equal((await invoke('deskMark','coordinator',{id:tid})).body.status,'success');
+ tables.guests[0].trainee_id=tid;tables.trainees[0].details={UG:'VIP',Designation:'HO','Area / Division':'3',Unit:'Test School',Awards:'Private award list'};
+ const guestOnly=await invoke('counterSession','registration',{counter_id:C1});
+ assert.equal(guestOnly.body.trainees.length,0);assert.equal(guestOnly.body.rows[0].inviter_info.name,'Inviter');assert.equal(guestOnly.body.rows[0].inviter_info.category,'VIP');assert.equal(guestOnly.body.rows[0].inviter_info.unit,'Test School');assert.equal(guestOnly.body.rows[0].inviter_info.awards,undefined);assert.equal(guestOnly.body.rows[0].inviter_info.phone,undefined);
+ delete tables.guests[0].trainee_id;tables.trainees[0].details={UG:'Guest'};
  const marked=await invoke('deskMark','coordinator',{id:tid,confirmedFields:['awards','promotion']});assert.equal(marked.body.status,'success');
  const configModel=load(path.join(root,'app/attendance-config.js')),report=load(path.join(root,'app/sitrep-model.js'));
  const data=report.reportData({...tables.events[0],attendance_config:config},[{name:'A',category:'School Leader',arrived_at:'now'},{name:'B',category:'District Leader',arrived_at:'now'}],tables.trainees,[],false);
