@@ -1,9 +1,9 @@
 const assert=require('node:assert/strict'),ts=require('typescript'),fs=require('fs'),path=require('path');
 const cache=new Map();function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file).exports;const mod={exports:{}};cache.set(file,mod);new Function('require','module','exports',ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(p=>p.startsWith('.')?load(path.resolve(path.dirname(file),p+'.js')):require(p),mod,mod.exports);return mod.exports}
-const {arrange,moveItem}=load('app/sitrep-layout.js'),{normaliseSettings}=load('app/sitrep-model.js');
+const {arrange,swapItems}=load('app/sitrep-layout.js'),{normaliseSettings}=load('app/sitrep-model.js');
 const groups=[{name:'NPCC',metrics:[{name:'A'},{name:'B'},{name:'New'}],teams:[]},{name:'NCDCC',metrics:[],teams:[]}];
 const layout=normaliseSettings({awardsLayout:[{name:'NCDCC'},{name:'NPCC',metrics:['B','A']}]}).awardsLayout;
-assert.deepEqual(arrange(groups,layout).map(g=>g.name),['NCDCC','NPCC']);assert.deepEqual(arrange(groups,layout)[1].metrics.map(m=>m.name),['B','A','New']);assert.deepEqual(moveItem(['A','B','C'],'A','C'),['B','C','A']);
+assert.deepEqual(arrange(groups,layout).map(g=>g.name),['NCDCC','NPCC']);assert.deepEqual(arrange(groups,layout)[1].metrics.map(m=>m.name),['B','A','New']);const original=['A','B','C','D'];assert.deepEqual(swapItems(original,'A','D'),['D','B','C','A']);assert.deepEqual(swapItems(original,'D','A'),['D','B','C','A']);assert.deepEqual(swapItems(original,'B','B'),original);assert.deepEqual(swapItems(original,'A','missing'),original);assert.deepEqual(original,['A','B','C','D']);
 const {workspacePreset,validateWorkspaceConfig,moduleName}=load('app/workspace-config.js'),{organisationRosterFields}=load('app/organisation-model.js'),{rosterColumns,applyCell,guestColumns}=load('app/registry-columns.js'),{normaliseRSVP,guestRsvp}=load('app/attendance-model.js');
 const cfg=workspacePreset('custom');cfg.modules.push('Organisation Lists');cfg.organisationLists={groups:[{name:'St John',areaLabel:'District',unitLabel:'Corps',areas:[{name:'District 1',units:['Corps A']},{name:'District 2',units:['Corps B']}]}]};
 const event={workspace_config:validateWorkspaceConfig(cfg),roster_fields:organisationRosterFields(['RSVP']),fields:[],categories:['Guest']};

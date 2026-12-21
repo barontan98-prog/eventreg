@@ -264,3 +264,6 @@ Apply `migration_v0.15.sql` before deploying. This additive migration provides r
 - RSVP: Yes/No dropdowns; common legacy values such as Y/N are displayed canonically and Yes is green at the check-in desk. Unrecorded entries remain unrecorded.
 - Workspace Settings: add organisation lists (NPCC Area/Unit, NCDCC Division/Unit, St John District/Corps or custom labels). Add areas and paste unit names one per line; save to enable the sidebar editor and nominal roll dropdowns. Existing records are not deleted when list entries change. Existing unlisted entries remain visible.
 - No database migration is required; settings use the existing event JSON and attendee details fields.
+
+### v0.17 — SITREP card swapping
+In SITREP → Edit layout, drag a metric or team representative card onto another card in the same group. The destination highlights, then the two cards exchange positions on drop; cards in between stay unchanged. Corps panels swap using their drag handles. Save layout retains the changes per event. No database migration is required.

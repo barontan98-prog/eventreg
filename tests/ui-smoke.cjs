@@ -19,7 +19,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign in to EventReg'}).waitFor();
-  await page.getByText('v0.16',{exact:true}).waitFor();
+  await page.getByText('v0.17',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
@@ -36,7 +36,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.16',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.17',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'School leaders',exact:true}).click();
   await page.getByRole('heading',{name:'School leaders Nominal Roll'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Delete All'}).count(),0);
@@ -78,10 +78,35 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByRole('heading',{name:'Awards & Promotions SITREP'}).waitFor();
   await page.getByText('No representative',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Edit layout',exact:true}).click();
+  const cards=page.locator('.corps-panel').first().locator('.corps-card');
+  const before=await cards.locator(':scope > span:first-child').allTextContents();
+  assert(before.length>=3);
+  const transfer=await page.evaluateHandle(()=>new DataTransfer());
+  await cards.first().dispatchEvent('dragstart',{dataTransfer:transfer});
+  await cards.last().dispatchEvent('dragover',{dataTransfer:transfer});
+  assert.equal(await cards.last().getAttribute('data-drop-target'),'true');
+  // Hover alone must not move any cards.
+  assert.deepEqual(await cards.locator(':scope > span:first-child').allTextContents(),before);
+  await cards.last().dispatchEvent('drop',{dataTransfer:transfer});
+  const swapped=[...before];[swapped[0],swapped[swapped.length-1]]=[swapped[swapped.length-1],swapped[0]];
+  assert.deepEqual(await cards.locator(':scope > span:first-child').allTextContents(),swapped);
+  assert.equal(await page.locator('[data-drop-target=true]').count(),0);
+  // Keep both distant targets visible so Playwright dragTo does not scroll between mouse moves.
+  await page.setViewportSize({width:1440,height:1800});
+  await page.locator('.corps-panel').first().scrollIntoViewIfNeeded();
+  // A native browser drag swaps the same two cards back.
+  await cards.first().dragTo(cards.last());
+  assert.deepEqual(await cards.locator(':scope > span:first-child').allTextContents(),before);
+  // Save a non-adjacent swap and verify the persisted order.
+  await cards.first().dragTo(cards.last());
+  assert.deepEqual(await cards.locator(':scope > span:first-child').allTextContents(),swapped);
+  await page.setViewportSize({width:1440,height:1000});
   await page.getByRole('button',{name:'Move NCDCC earlier',exact:true}).click();
   await page.getByRole('button',{name:'Save layout',exact:true}).click();
   await page.getByText('Layout saved.',{exact:true}).waitFor();
   assert.match(await page.locator('.corps-heading').first().textContent(),/NCDCC/);
+  assert.deepEqual(await page.locator('.corps-panel').nth(1).locator('.corps-card > span:first-child').allTextContents(),swapped);
+  assert.deepEqual(event.sitrep_settings.awardsLayout.find(g=>g.name==='NPCC').metrics,swapped);
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/awards-sitrep.png',fullPage:true});
   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Guests',exact:true}).click();
   await page.getByRole('heading',{name:'Guest Registry',exact:true}).waitFor();

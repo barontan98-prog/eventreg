@@ -345,3 +345,8 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 .organisation-area{display:grid;grid-template-columns:minmax(130px,1fr) minmax(200px,3fr) auto;align-items:start;gap:12px;padding:14px 0;border-top:1px solid #26262c}
 .organisation-area button{margin-top:22px}
 @media(max-width:700px){.organisation-area{grid-template-columns:1fr}.organisation-area button{margin-top:0}}
+
+/* v0.17: swap SITREP cards without shifting intervening cards */
+.corps-card[draggable=true],.team-reps article[draggable=true]{cursor:grab}
+.corps-grid [data-drag-source=true]{opacity:.55}
+.corps-grid [data-drop-target=true]{outline:2px solid #78a9f6;outline-offset:-2px;background:#26364c}
