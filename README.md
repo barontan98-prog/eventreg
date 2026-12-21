@@ -241,3 +241,19 @@ No additional Supabase migration is required after v0.14.
 - Nominal-roll Artwork No. identifies a personalised e-ticket artwork filename, not a contact number. Hidden when QR tools are disabled; saved numbers remain unchanged.
 - Excel templates include reference sheets with the configured corps, awards, promotions and team awards. Fill the first Records sheet using exact configured values; the reference sheets are not imported.
 - QR scanner controls and QR check-in endpoints are disabled when QR tools or the registration module are disabled. Manual name and phone search remains available; existing QR tokens are retained for re-enabling.
+
+## v0.15 — Native Excel dropdowns and unified version
+No database migration is required.
+- The app version is shared by the login, temporary-password and workspace headers, derived from package.json.
+- Download a fresh nominal-roll template after saving the awards configuration. Select UG first, then the Awards, Promotion, Team Awards and Team Award Representative cells offer only that corps' configured choices. Guest template also offers category and UG dropdowns.
+- Dropdowns are native Excel data validation, using worksheet ranges for long and special-character options; rows 2–501 support one 500-record import batch. Reference worksheets remain visible. Excel selects one item at a time; semicolon or pipe-separated multi-value entries may be typed manually, with a warning. Import validates each item and representative eligibility as before.
+- Old templates will remain unchanged; download the new one after the release is deployed.
+
+### v0.15 — spreadsheet registry revamp
+Apply `migration_v0.15.sql` before deploying. This additive migration provides registry revisions and a service-role-only atomic guest save, without deleting or altering existing attendee information. Attendance-only operations do not increment registry revisions.
+- Awardee/Trainee, Guests and additional check-in-group nominal rolls default to Spreadsheet. Classic list remains available.
+- Insert multiple rows, double-click or press Enter to edit, paste a tab-delimited range directly from Excel/Google Sheets, select ranges using Shift or mouse drag, copy, fill down, undo/redo unsaved changes, search, filter, sort and resize columns.
+- Configured choice fields use dropdowns, with multi-select for awards/team awards/representatives. Computed allocation and attendance columns are read-only.
+- Save changes explicitly or enable Auto-save. Draft validation and server errors identify rows that need attention. New rows can be imported in batches of up to 500; existing rows are saved individually. Revision checks reject stale edits; discard the stale draft, review the refreshed row and reapply intended changes.
+- Delete selected requires confirmation and uses the selected record revisions. Saving clears undo/redo history; persisted deletions are not undoable.
+- Import Awards Matrix remains an optional workflow for marked award columns; it can join details from a companion nominal roll using exact normalized names. It does not overwrite existing awardees automatically.

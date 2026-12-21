@@ -30,5 +30,5 @@ export function awardTemplateReferences(event){
  'Award Options':c.corps.flatMap(g=>g.awards.map(v=>({UG:g.name,Awards:v}))),
  'Promotion Options':c.corps.flatMap(g=>g.promotions.map(v=>({UG:g.name,Promotion:v}))),
  'Team Award Options':c.corps.flatMap(g=>g.teams.map(v=>({UG:g.name,'Team Awards':v}))),
- 'Instructions':[{Instruction:'Enter attendee details on Records. Copy the exact configured values from the reference tabs.'},{Instruction:'Separate multiple awards, promotions, teams or representatives with | or semicolon.'},{Instruction:'Team Award Representative must also appear in Team Awards for the same person.'},{Instruction:'Artwork Number is optional and identifies the e-ticket artwork, not a phone number.'}]};
+ 'Instructions':[{Instruction:'Enter attendee details on Records. Select UG / Corps first, then use the dropdowns for its configured awards, promotions and teams. Rows 2–501 are ready for entry.'},{Instruction:'Excel dropdowns select one item at a time. For multiple awards, promotions, team awards or representatives, type exact values separated by | or semicolon, then accept the Excel warning. Import checks every value.'},{Instruction:'Team Award Representative must also appear in Team Awards for the same person.'},{Instruction:'Artwork Number is optional and identifies the e-ticket artwork, not a phone number.'}]};
 }
