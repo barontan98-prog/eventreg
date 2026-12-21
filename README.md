@@ -257,3 +257,10 @@ Apply `migration_v0.15.sql` before deploying. This additive migration provides r
 - Save changes explicitly or enable Auto-save. Draft validation and server errors identify rows that need attention. New rows can be imported in batches of up to 500; existing rows are saved individually. Revision checks reject stale edits; discard the stale draft, review the refreshed row and reapply intended changes.
 - Delete selected requires confirmation and uses the selected record revisions. Saving clears undo/redo history; persisted deletions are not undoable.
 - Import Awards Matrix remains an optional workflow for marked award columns; it can join details from a companion nominal roll using exact normalized names. It does not overwrite existing awardees automatically.
+
+### v0.16 — configurable SITREP and integrated nominal rolls
+- Coordinator: open SITREP → Edit layout. Reorder corps panels, metric cards within each corps, and team representative cards within each corps. Save applies the arrangement to this event; Reset restores the catalogue ordering.
+- Spreadsheet: small row-selection checkboxes, borderless worksheet, multiline list display. Existing pipe-separated award data and copy/paste continue to work.
+- RSVP: Yes/No dropdowns; common legacy values such as Y/N are displayed canonically and Yes is green at the check-in desk. Unrecorded entries remain unrecorded.
+- Workspace Settings: add organisation lists (NPCC Area/Unit, NCDCC Division/Unit, St John District/Corps or custom labels). Add areas and paste unit names one per line; save to enable the sidebar editor and nominal roll dropdowns. Existing records are not deleted when list entries change. Existing unlisted entries remain visible.
+- No database migration is required; settings use the existing event JSON and attendee details fields.

@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const event={id:'sample-event',name:'Annual Awards Ceremony',venue:'Main Auditorium',event_date:'2026-12-04',fields:[],categories:['Guest','VIP','Family','School Leader'],attendance_config:{version:1,participant:{enabled:true,label:'Awardee',verifyFields:['awards','promotion']},groups:[{id:'guest',label:'Guests',fallback:true,categories:[],showInviter:true,walkIn:true},{id:'school',label:'School leaders',fallback:false,categories:['School Leader'],showInviter:false,walkIn:true}]},quota:3,inviter_label:'Awardee',organisation_mode:'optional',public_open:true,trainee_open:true,roster_fields:[]};
 event.workspace_config={version:1,type:'htc',modules:['Overview','SITREP','Trainees','Guests','QR Generator','E-Ticket Readiness Check','Attendance','Registration Counters','Seating Management','Reports'],labels:{},features:{qrCodes:true,guestAllocations:true},awardCatalog:{enabled:true,corps:[{name:'NPCC',awards:['Service Award','5 Years'],promotions:['HO'],teams:['NDP 2024']},{name:'NCDCC',awards:['Service Award'],promotions:['Captain'],teams:['FDG 2025']}]}};event.roster_fields=['UG','Awards','Promotion','Team Awards','Team Award Representative','Contact Number'];event.sitrep_settings={category:true,awards:true,promotion:true};
 const event2={...event,id:'second-event',name:'Another event',workspace_config:{}};
-const trainees=[{id:'t1',grid_revision:0,name:'Sample Awardee',quota:3,artwork_number:'001',details:{UG:'NPCC',Awards:'Service Award | 5 Years',Promotion:'HO','Team Awards':'NDP 2024','Team Award Representative':'NDP 2024','Contact Number':'91234567'},category:'NPCC',phone:'91234567',awards:'Service Award',promotion:'HO'}];
+const trainees=[{id:'t1',grid_revision:0,name:'Sample Awardee',quota:3,artwork_number:'001',details:{UG:'NPCC',Awards:'Service Award | 5 Years',Promotion:'HO','Team Awards':'NDP 2024','Team Award Representative':'NDP 2024','Contact Number':'91234567'},category:'NPCC',rsvp:'Y',phone:'91234567',awards:'Service Award',promotion:'HO'}];
 const guests=[{id:'g1',grid_revision:0,name:'Sample Guest',category:'Guest',trainee_id:'t1',inviter_name:'Sample Awardee',organisation:'',seat:'A12',arrived_at:'2026-12-04T09:30:00Z',token:'mock-guest-1',details:{}},{id:'g2',grid_revision:0,name:'Sample VIP',category:'VIP',trainee_id:'t1',inviter_name:'Sample Awardee',organisation:'',seat:'B01',token:'mock-guest-2',details:{}}];
 const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator',role_name:'Event Coordinator',permissions:[],active:true,event_id:null,counter_id:null,usher_id:null,zone_id:null,must_change_password:false};
 (async()=>{
@@ -14,12 +14,12 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const exceptions=[];page.on('pageerror', e=>exceptions.push(e.message));
   await page.route('**/api/eventreg',async route=>{
-   const b=route.request().postDataJSON();if(b.action==='importTrainees'){assert.equal(b.rows.length,2);assert.equal(b.rows[0].details.UG,'NPCC');assert.equal(b.rows[1].details.UG,'NCDCC');return route.fulfill({json:[],status:200})}if(b.action==='saveTrainee'&&b.expected_revision!==undefined){assert.equal(b.expected_revision,0);return route.fulfill({json:{error:'Registry conflict: participant changed or was deleted. Refresh and review.'},status:400})}if(b.action==='previewImport'){assert.equal(b.kind,'trainees');return route.fulfill({json:{issues:b.rows.map(()=> 'Valid')},status:200})}if(b.action==='deskMark'){trainees[0].arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',trainee:trainees[0]},status:200})}if(b.action==='manual'){const guest=guests.find(g=>g.id===b.id);guest.arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',guest},status:200})}if(b.action==='workspaceSave'){const target=b.event===event2.id?event2:event;Object.assign(target,{workspace_config:b.config,inviter_label:b.inviterLabel,attendance_config:b.attendance,sitrep_settings:b.sitrep,qr_codes_enabled:b.config.features.qrCodes});return route.fulfill({json:target,status:200})}if(b.action==='attendanceConfigSave'){event.attendance_config=b.config;event.categories=[...new Set([...event.categories,...b.config.groups.flatMap(x=>x.categories)])];return route.fulfill({json:event,status:200})}const responses={counterList:{counters:[],logs:[]},accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:[event,event2],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees:event.attendance_config.participant.enabled?trainees:[],inviters:trainees,rows:guests,expected:event.attendance_config.participant.enabled?3:2,arrived:1},deskResolve:{status:'verify',trainee:trainees[0]},accountLogout:{}};
+   const b=route.request().postDataJSON();if(b.action==='importTrainees'){assert.equal(b.rows.length,2);assert.equal(b.rows[0].details.UG,'NPCC');assert.equal(b.rows[1].details.UG,'NCDCC');return route.fulfill({json:[],status:200})}if(b.action==='saveTrainee'&&b.expected_revision!==undefined){assert.equal(b.expected_revision,0);return route.fulfill({json:{error:'Registry conflict: participant changed or was deleted. Refresh and review.'},status:400})}if(b.action==='previewImport'){assert.equal(b.kind,'trainees');return route.fulfill({json:{issues:b.rows.map(()=> 'Valid')},status:200})}if(b.action==='deskMark'){trainees[0].arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',trainee:trainees[0]},status:200})}if(b.action==='manual'){const guest=guests.find(g=>g.id===b.id);guest.arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',guest},status:200})}if(b.action==='sitrepSave'){event.sitrep_settings=b.settings;return route.fulfill({json:b.settings,status:200})}if(b.action==='workspaceSave'){const target=b.event===event2.id?event2:event;Object.assign(target,{workspace_config:b.config,inviter_label:b.inviterLabel,attendance_config:b.attendance,sitrep_settings:b.sitrep,qr_codes_enabled:b.config.features.qrCodes});return route.fulfill({json:target,status:200})}if(b.action==='attendanceConfigSave'){event.attendance_config=b.config;event.categories=[...new Set([...event.categories,...b.config.groups.flatMap(x=>x.categories)])];return route.fulfill({json:event,status:200})}const responses={counterList:{counters:[],logs:[]},accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:[event,event2],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees:event.attendance_config.participant.enabled?trainees:[],inviters:trainees,rows:guests,expected:event.attendance_config.participant.enabled?3:2,arrived:1},deskResolve:{status:'verify',trainee:trainees[0]},accountLogout:{}};
    await route.fulfill({json:responses[b.action]??[],status:200});
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign in to EventReg'}).waitFor();
-  await page.getByText('v0.15',{exact:true}).waitFor();
+  await page.getByText('v0.16',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
@@ -36,7 +36,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.15',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.16',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'School leaders',exact:true}).click();
   await page.getByRole('heading',{name:'School leaders Nominal Roll'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Delete All'}).count(),0);
@@ -57,6 +57,9 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.locator('#import-preview').getByRole('button',{name:'Cancel',exact:true}).click();
   await page.getByText('Import Awards Matrix',{exact:true}).click();
   const grid=page.getByRole('grid',{name:'Awardee Nominal Roll editable table'});await grid.waitFor();
+  assert.equal(await grid.locator('.grid-multiline > span').count(),5);
+  const size=await grid.locator('.grid-rowno input').evaluateAll(els=>els.map(e=>[getComputedStyle(e).width,getComputedStyle(e).height]));assert.deepEqual(size[0],size[1]);
+  assert.equal(await grid.locator('tbody td').first().evaluate(e=>getComputedStyle(e).borderRightWidth),'0px');
   await page.getByLabel('Rows to insert').fill('2');await page.getByRole('button',{name:'Insert rows',exact:true}).click();
   await grid.locator('[data-r="1"][data-c="0"]').click();
   await grid.evaluate(el=>{const data=new DataTransfer();data.setData('text/plain','New NPCC\t002\tNPCC\nNew NCDCC\t003\tNCDCC');el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));});
@@ -74,6 +77,11 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await initialNav.getByRole('button',{name:'SITREP',exact:true}).click();
   await page.getByRole('heading',{name:'Awards & Promotions SITREP'}).waitFor();
   await page.getByText('No representative',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Edit layout',exact:true}).click();
+  await page.getByRole('button',{name:'Move NCDCC earlier',exact:true}).click();
+  await page.getByRole('button',{name:'Save layout',exact:true}).click();
+  await page.getByText('Layout saved.',{exact:true}).waitFor();
+  assert.match(await page.locator('.corps-heading').first().textContent(),/NCDCC/);
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/awards-sitrep.png',fullPage:true});
   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Guests',exact:true}).click();
   await page.getByRole('heading',{name:'Guest Registry',exact:true}).waitFor();
@@ -88,6 +96,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByLabel('Search by awardee name').fill('Sample');
   await page.getByRole('button',{name:'Sample Awardee'}).click();
   await page.getByRole('heading',{name:'Invited guests'}).waitFor();
+  assert.equal(await page.locator('.desk-flag').filter({hasText:'RSVP'}).locator('strong').getAttribute('class'),'desk-green');
   assert.equal(await page.locator('.desk-red').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(59, 28, 37)');
   assert.equal(await page.getByRole('button',{name:'Check in Awardee'}).isDisabled(),true);
   await page.getByRole('checkbox',{name:/Awards: Service Award/}).check();
