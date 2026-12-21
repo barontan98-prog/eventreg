@@ -280,3 +280,7 @@ Award, promotion, team award and team representative cells now display each save
 ### v0.19 — Empty spreadsheet data cells
 - Only blank Contact Number, Area / Division / District, Unit / School / Corps and RSVP cells in shared spreadsheet registries are highlighted with `#ffcbd1`. Equivalent configured field names are recognised. Other blank cells retain the normal spreadsheet appearance. The highlight updates during editing and pasting; zero, false and recorded RSVP responses are not treated as blank.
 - No database migration or environment variable changes.
+
+### v0.20 — Username-based user creation
+- Creating a user or the initial Event Coordinator no longer requires an email address. The server creates a unique internal authentication alias on the reserved `eventreg.invalid` domain; it is not a mailbox or shown in the account interface.
+- Existing email/username sign-in remains compatible. New personnel sign in with their username and temporary password, and change it on first login. Password resets remain coordinator-managed. No database migration or new environment variable is required.

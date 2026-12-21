@@ -9,11 +9,40 @@ const tables={events:[ev(A),ev(B)],eventreg_users:Object.entries(roleIds).map(([
 let mutations=[];
 class Query{constructor(t){this.table=t;this.filters=[];this.cols='*';this.op='select'}select(cols='*',opts={}){this.cols=cols;this.opts=opts;return this}eq(k,v){this.filters.push(x=>x[k]===v);return this}order(){return this}range(i,j){this.start=i;this.end=j;return this}limit(n){this.start=0;this.end=n-1;return this}update(v){this.op='update';this.value=v;return this}insert(v){this.op='insert';this.value=v;return this}delete(){this.op='delete';return this}maybeSingle(){this.singleMode='maybe';return this}single(){this.singleMode='single';return this}then(resolve,reject){try{let rows=(tables[this.table]||[]).filter(r=>this.filters.every(f=>f(r)));if(this.op==='update'){mutations.push([this.table,'update']);rows.forEach(r=>Object.assign(r,this.value))}if(this.op==='insert'){mutations.push([this.table,'insert']);rows=[this.value];tables[this.table].push(this.value)}if(this.op==='delete'){mutations.push([this.table,'delete']);tables[this.table]=tables[this.table].filter(r=>!rows.includes(r))}let out=rows.slice(this.start||0,this.end===undefined?undefined:this.end+1).map(x=>this.cols==='*'?{...x}:Object.fromEntries(this.cols.split(',').map(k=>[k,x[k]])));resolve({data:this.singleMode?out[0]||null:out,count:rows.length,error:null})}catch(e){reject(e)}}}
 const db={from:t=>new Query(t),auth:{getUser:async jwt=>({data:{user:tokenUsers.has(jwt)?{id:tokenUsers.get(jwt)}:null},error:tokenUsers.has(jwt)?null:{message:'invalid'}})},rpc:async(name,args)=>{mutations.push(['rpc',name,args]);return {data:{status:'success'},error:null}}};
+// In-memory Supabase Auth double for email-free account provisioning and login.
+const authPasswords=new Map(tables.eventreg_users.map(u=>[u.email,'Legacy-password-123']));
+const authCreated=[];
+db.auth.admin={createUser:async attrs=>{
+ assert.equal(attrs.email_confirm,true);assert(!authPasswords.has(attrs.email));
+ const id=require('node:crypto').randomUUID();authCreated.push({id,email:attrs.email});authPasswords.set(attrs.email,attrs.password);return {data:{user:{id,email:attrs.email}},error:null};
+},deleteUser:async id=>{const found=authCreated.find(u=>u.id===id);if(found)authPasswords.delete(found.email);return {data:{},error:null}}};
+db.auth.signInWithPassword=async ({email,password})=>{
+ const p=tables.eventreg_users.find(u=>u.email===email);
+ if(!p||authPasswords.get(email)!==password)return {data:{session:null},error:{message:'invalid'}};
+ const jwt=mkToken(p.id);tokenUsers.set(jwt,p.id);return {data:{session:{access_token:jwt,expires_at:Math.floor(Date.now()/1000)+3600}},error:null};
+};
 const cache=new Map();function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file).exports;const mod={exports:{}};cache.set(file,mod);const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText;const req=p=>p==='@supabase/supabase-js'?{createClient:()=>db}:p.startsWith('.')?load(path.resolve(path.dirname(file),p+'.js')):require(p);new Function('require','module','exports',code)(req,mod,mod.exports);return mod.exports;}
 process.env.SUPABASE_URL='http://mock';process.env.SUPABASE_SERVICE_ROLE_KEY='mock';process.env.EVENTREG_ADMIN_SECRET='legacy-admin';process.env.EVENTREG_COUNTER_SECRET='legacy-counter';
 const {POST}=load(path.join(root,'app/api/eventreg/route.js'));
 const invoke=async(action,role,extra={})=>{const auth=role&&roleIds[role]?key(role):role||'';const r=await POST(new Request('https://test/api/eventreg',{method:'POST',headers:{'x-eventreg-key':auth,'content-type':'application/json'},body:JSON.stringify({action,event:A,...extra})}));return {status:r.status,body:await r.json()}};
 (async()=>{let n=0;const check=async(label,fn)=>{await fn();n++;console.log('PASS:',label)};
+await check('v0.20 user creation requires no email and username sign-in resolves the generated alias',async()=>{
+ const input={name:'New Sample User',username:'New.Sample',password:'Temporary-password-123',role:'observer',event_id:A};
+ assert.equal((await invoke('accountCreate','observer',input)).status,403);
+ assert.equal((await invoke('accountCreate','coordinator',input)).status,200);
+ const user=tables.eventreg_users.find(u=>u.username==='new.sample');
+ assert(user);assert.match(user.email,/^user-[a-f0-9-]{36}@eventreg\.invalid$/);assert.equal(user.must_change_password,true);
+ const logged=await invoke('accountLogin','',{login:'NEW.SAMPLE',password:input.password});assert.equal(logged.status,200);assert.equal(logged.body.profile.username,'new.sample');assert.equal(logged.body.profile.email,undefined);
+ assert.equal((await invoke('accountLogin','',{login:'new.sample',password:'wrong'})).status,401);
+ assert.equal((await invoke('accountLogin','',{login:'coordinator@example.test',password:'Legacy-password-123'})).status,200);
+ assert.equal((await invoke('accountCreate','coordinator',input)).status,400);
+ assert.equal(authCreated.length,1);
+ assert.equal((await invoke('accountCreate','coordinator',{...input,username:'other-user',email:'legacy@example.test'})).status,200);
+ assert.notEqual(authCreated[1].email,user.email);assert.match(authCreated[1].email,/@eventreg\.invalid$/);
+ assert.equal((await invoke('accountCreate','coordinator',{...input,username:'bad@name'})).status,400);
+ const users=await invoke('accountUsers','coordinator');assert.equal(users.status,200);assert.equal(users.body.users.find(u=>u.id===user.id).email,undefined);
+ tables.eventreg_users=tables.eventreg_users.filter(u=>!authCreated.some(a=>a.id===u.id));
+});
 await check('coordinator lists both events',async()=>{const r=await invoke('events','coordinator');assert.equal(r.status,200);assert.equal(r.body.length,2)});
 await check('observer only sees assigned event',async()=>{const r=await invoke('events','observer');assert.equal(r.status,200);assert.deepEqual(r.body.map(e=>e.id),[A])});
 await check('cross-event request denied before mutations',async()=>{const before=mutations.length,r=await invoke('staffSummary','observer',{event:B});assert.equal(r.status,403);assert.equal(mutations.length,before)});
