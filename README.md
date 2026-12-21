@@ -284,3 +284,7 @@ Award, promotion, team award and team representative cells now display each save
 ### v0.20 — Username-based user creation
 - Creating a user or the initial Event Coordinator no longer requires an email address. The server creates a unique internal authentication alias on the reserved `eventreg.invalid` domain; it is not a mailbox or shown in the account interface.
 - Existing email/username sign-in remains compatible. New personnel sign in with their username and temporary password, and change it on first login. Password resets remain coordinator-managed. No database migration or new environment variable is required.
+
+### v0.21 — Super Admin and scoped Event Coordinators
+- Super Admin manages all events, accounts, roles and coordinator assignments. Event Coordinators can create events (automatic access), manage assigned events, and manage non-administrator personnel within those events. Only Super Admin can assign or remove coordinator event access or administer roles. Existing user passwords are unchanged.
+- Upgrade: apply `migration_v0.21.sql` before deploying. Insert `SELECT set_config('eventreg.initial_super_admin', 'CHOSEN_EXISTING_USERNAME', true);` immediately after `BEGIN;` with your approved active coordinator username. Other legacy coordinators receive no automatic access; assign events in User Management. Fresh installs use the updated schema. Sign in again after upgrading. The old application will temporarily reject the promoted account until v0.21 is active.

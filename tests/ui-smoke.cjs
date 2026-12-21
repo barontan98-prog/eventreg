@@ -7,19 +7,20 @@ event.workspace_config={version:1,type:'htc',modules:['Overview','SITREP','Train
 const event2={...event,id:'second-event',name:'Another event',workspace_config:{}};
 const trainees=[{id:'t1',grid_revision:0,name:'Sample Awardee',quota:3,artwork_number:'001',details:{UG:'NPCC',Awards:'Service Award | 5 Years',Promotion:'HO','Team Awards':'NDP 2024','Team Award Representative':'NDP 2024','Contact Number':'91234567'},category:'NPCC',rsvp:'Y',phone:'91234567',designation:'HO',area:'3',unit:'Test School',awards:'Service Award | 5 Years',promotion:'HO'}];
 const guests=[{id:'g1',grid_revision:0,name:'Sample Guest',category:'Guest',trainee_id:'t1',inviter_name:'Sample Awardee',organisation:'',seat:'A12',arrived_at:'2026-12-04T09:30:00Z',token:'mock-guest-1',details:{}},{id:'g2',grid_revision:0,name:'Sample VIP',category:'VIP',trainee_id:'t1',inviter_name:'Sample Awardee',organisation:'',seat:'B01',token:'mock-guest-2',details:{}}];
-const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator',role_name:'Event Coordinator',permissions:[],active:true,event_id:null,counter_id:null,usher_id:null,zone_id:null,must_change_password:false};
+const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'super_admin',role_name:'Super Admin',permissions:[],active:true,event_id:null,counter_id:null,usher_id:null,zone_id:null,must_change_password:false};
+const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scoped',role:'coordinator',active:true,event_ids:['sample-event']};
 (async()=>{
  const browser=await chromium.launch({headless:true,...(process.env.CHROMIUM_PATH?{executablePath:process.env.CHROMIUM_PATH}:{}),args:['--no-sandbox']});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1000}});
   const exceptions=[];page.on('pageerror', e=>exceptions.push(e.message));
   await page.route('**/api/eventreg',async route=>{
-   const b=route.request().postDataJSON();if(b.action==='accountAssignments')return route.fulfill({json:{counters:[],ushers:[],zones:[]},status:200});if(b.action==='accountUsers')return route.fulfill({json:{users:[],roles:[],defaults:{}},status:200});if(b.action==='accountCreate'){assert.equal(b.username,'sample.user');assert.equal(b.name,'Sample New User');assert.equal(b.email,undefined);assert.equal(b.password,'Temporary-password-123');return route.fulfill({json:{ok:true},status:200})}if(b.action==='importTrainees'){assert.equal(b.rows.length,2);assert.equal(b.rows[0].details.UG,'NPCC');assert.equal(b.rows[1].details.UG,'NCDCC');return route.fulfill({json:[],status:200})}if(b.action==='saveTrainee'&&b.expected_revision!==undefined){assert.equal(b.expected_revision,0);return route.fulfill({json:{error:'Registry conflict: participant changed or was deleted. Refresh and review.'},status:400})}if(b.action==='previewImport'){assert.equal(b.kind,'trainees');return route.fulfill({json:{issues:b.rows.map(()=> 'Valid')},status:200})}if(b.action==='deskMark'){trainees[0].arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',trainee:trainees[0]},status:200})}if(b.action==='manual'){const guest=guests.find(g=>g.id===b.id);guest.arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',guest},status:200})}if(b.action==='sitrepSave'){event.sitrep_settings=b.settings;return route.fulfill({json:b.settings,status:200})}if(b.action==='workspaceSave'){const target=b.event===event2.id?event2:event;Object.assign(target,{workspace_config:b.config,inviter_label:b.inviterLabel,attendance_config:b.attendance,sitrep_settings:b.sitrep,qr_codes_enabled:b.config.features.qrCodes});return route.fulfill({json:target,status:200})}if(b.action==='attendanceConfigSave'){event.attendance_config=b.config;event.categories=[...new Set([...event.categories,...b.config.groups.flatMap(x=>x.categories)])];return route.fulfill({json:event,status:200})}const responses={counterList:{counters:[],logs:[]},accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:[event,event2],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees:event.attendance_config.participant.enabled?trainees:[],inviters:trainees,rows:guests.map(g=>({...g,inviter_info:{id:'t1',name:'Sample Awardee',category:'NPCC',designation:'HO',area:'3',unit:'Test School',arrived_at:trainees[0].arrived_at}})),expected:event.attendance_config.participant.enabled?3:2,arrived:1},deskResolve:{status:'verify',trainee:trainees[0]},accountLogout:{}};
+   const b=route.request().postDataJSON();if(b.action==='accountAssignments')return route.fulfill({json:{counters:[],ushers:[],zones:[]},status:200});if(b.action==='accountUsers')return route.fulfill({json:{users:profile.role==='super_admin'?[scopedUser]:[],roles:[],defaults:{}},status:200});if(b.action==='accountCoordinatorEvents'){assert.equal(b.id,scopedUser.id);assert.deepEqual(b.event_ids,['sample-event','second-event']);scopedUser.event_ids=b.event_ids;return route.fulfill({json:{ok:true},status:200})}if(b.action==='accountCreate'){assert.equal(b.username,'sample.user');assert.equal(b.name,'Sample New User');assert.equal(b.email,undefined);assert.equal(b.password,'Temporary-password-123');return route.fulfill({json:{ok:true},status:200})}if(b.action==='importTrainees'){assert.equal(b.rows.length,2);assert.equal(b.rows[0].details.UG,'NPCC');assert.equal(b.rows[1].details.UG,'NCDCC');return route.fulfill({json:[],status:200})}if(b.action==='saveTrainee'&&b.expected_revision!==undefined){assert.equal(b.expected_revision,0);return route.fulfill({json:{error:'Registry conflict: participant changed or was deleted. Refresh and review.'},status:400})}if(b.action==='previewImport'){assert.equal(b.kind,'trainees');return route.fulfill({json:{issues:b.rows.map(()=> 'Valid')},status:200})}if(b.action==='deskMark'){trainees[0].arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',trainee:trainees[0]},status:200})}if(b.action==='manual'){const guest=guests.find(g=>g.id===b.id);guest.arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',guest},status:200})}if(b.action==='sitrepSave'){event.sitrep_settings=b.settings;return route.fulfill({json:b.settings,status:200})}if(b.action==='workspaceSave'){const target=b.event===event2.id?event2:event;Object.assign(target,{workspace_config:b.config,inviter_label:b.inviterLabel,attendance_config:b.attendance,sitrep_settings:b.sitrep,qr_codes_enabled:b.config.features.qrCodes});return route.fulfill({json:target,status:200})}if(b.action==='attendanceConfigSave'){event.attendance_config=b.config;event.categories=[...new Set([...event.categories,...b.config.groups.flatMap(x=>x.categories)])];return route.fulfill({json:event,status:200})}const responses={counterList:{counters:[],logs:[]},accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:profile.role==='coordinator'?[event]:[event,event2],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees:event.attendance_config.participant.enabled?trainees:[],inviters:trainees,rows:guests.map(g=>({...g,inviter_info:{id:'t1',name:'Sample Awardee',category:'NPCC',designation:'HO',area:'3',unit:'Test School',arrived_at:trainees[0].arrived_at}})),expected:event.attendance_config.participant.enabled?3:2,arrived:1},deskResolve:{status:'verify',trainee:trainees[0]},accountLogout:{}};
    await route.fulfill({json:responses[b.action]??[],status:200});
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign in to EventReg'}).waitFor();
-  await page.getByText('v0.20',{exact:true}).waitFor();
+  await page.getByText('v0.21',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
@@ -36,7 +37,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.20',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.21',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'User Management',exact:true}).click();
   await page.getByRole('heading',{name:'User Management',exact:true,level:2}).waitFor();
   await page.getByRole('button',{name:'+ Add user',exact:true}).click();
@@ -49,6 +50,11 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await createUser.locator('select:has(option[value=sample-event])').selectOption('sample-event');
   await createUser.getByRole('button',{name:'Save account',exact:true}).click();
   await page.getByText('Account created. Temporary password must be changed at first login.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Assign events',exact:true}).click();
+  await page.getByRole('checkbox',{name:'Another event',exact:true}).check();
+  await page.getByRole('button',{name:'Save event assignments',exact:true}).click();
+  await page.getByText('Event assignments updated.',{exact:true}).waitFor();
+
   await initialNav.getByRole('button',{name:'School leaders',exact:true}).click();
   await page.getByRole('heading',{name:'School leaders Nominal Roll'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Delete All'}).count(),0);
@@ -246,7 +252,25 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByLabel('Full name').waitFor();
   assert(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1),'mobile public form overflow');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/mobile-registration.png',fullPage:true});
+  // Sign in again as an event-scoped coordinator; system role controls must be hidden.
+  Object.assign(profile,{role:'coordinator',role_name:'Event Coordinator',event_ids:['sample-event']});
+  await page.setViewportSize({width:1440,height:1000});
+  await page.goto(process.env.APP_URL||'http://localhost:3010');
+  await page.getByLabel('Username or email').fill('mock');
+  await page.getByLabel('Password',{exact:true}).fill('mock-password');
+  await page.getByRole('button',{name:'Sign in',exact:true}).click();
+  const scopedNav=page.getByRole('navigation',{name:'Workspace'});
+  await scopedNav.getByRole('button',{name:'User Management',exact:true}).waitFor();
+  assert.equal(await scopedNav.getByRole('button',{name:'Role & Permissions',exact:true}).count(),0);
+  const eventSelect=page.getByLabel('Active Event');
+  assert.equal(await eventSelect.locator('option[value="second-event"]').count(),0);
+  assert.equal(await eventSelect.locator('option[value=""]').isEnabled(),true);
+  await scopedNav.getByRole('button',{name:'User Management',exact:true}).click();
+  await page.getByRole('button',{name:'+ Add user',exact:true}).click();
+  const staffForm=page.locator('form').filter({has:page.getByRole('heading',{name:'Create user',exact:true})});
+  assert.equal(await staffForm.locator('option[value="super_admin"],option[value="coordinator"]').count(),0);
   assert.deepEqual(exceptions,[]);
+
   console.log('PASS: sign-in, overview counts, guest registry/edit form, mobile menu/attendance, and mobile public registration.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
