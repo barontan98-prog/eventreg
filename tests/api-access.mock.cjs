@@ -64,7 +64,7 @@ await check('workspace configuration is event-specific, coordinator-only and non
 await check('v0.13 unified event configuration applies to label, desks, QR output, SITREP and roster fields',async()=>{
  const model=load(path.join(root,'app/workspace-config.js')),report=load(path.join(root,'app/sitrep-model.js'));
  const prior={...tables.events[0]},other=JSON.stringify(tables.events[1]),before=JSON.stringify(tables.guests);
- const config={...model.workspacePreset('htc'),features:{qrCodes:false,guestAllocations:false}};
+ const config={...model.workspacePreset('htc'),awardCatalog:{enabled:false,corps:[]},features:{qrCodes:false,guestAllocations:false}};
  const attendance={participant:{enabled:true,label:'Trainee',verifyFields:['awards','promotion']},groups:[{id:'guest',label:'Guests',fallback:true,enabled:false},{id:'vip',label:'VIP',categories:['VIP'],enabled:true}]};
  const payload={config,inviterLabel:'Awardee',attendance,sitrep:{registration:false,category:false,counter:false,awards:true,promotion:true,groupTotals:false}};
  assert.equal((await invoke('workspaceSave','observer',payload)).status,403);
@@ -78,6 +78,19 @@ await check('v0.13 unified event configuration applies to label, desks, QR outpu
  assert.equal(data.numerator,1);assert.equal(data.denominator,2);assert(data.awardRows.some(x=>x.name==='Awards — Service Award'&&x.arrived===1));
  assert(!data.metrics.some(x=>x[0]==='VIP present'));assert.equal(JSON.stringify(tables.events[1]),other);assert.equal(JSON.stringify(tables.guests),before);
  tables.events[0]=prior;
+});
+await check('v0.14 configurable awards, promotions, team eligibility and linked guest import',async()=>{
+ const model=load(path.join(root,'app/awards-model.js')),workspace=load(path.join(root,'app/workspace-config.js')),report=load(path.join(root,'app/sitrep-model.js')),prior={...tables.events[0]};
+ const catalog={enabled:true,corps:[{name:'NPCC',awards:['HTC Individual','5 Years'],promotions:['SCI'],teams:['NDP 2024']},{name:'NCDCC',awards:['HTC Individual'],promotions:['Captain'],teams:['FDG 2025']}]};
+ const config={...workspace.workspacePreset('htc'),awardCatalog:catalog};const saved=await invoke('workspaceSave','coordinator',{config,inviterLabel:'Awardee',attendance:{participant:{enabled:true,label:'Awardee',verifyFields:['awards','team','promotion']},groups:[{id:'guest',label:'Guests',fallback:true}]},sitrep:{awards:true,promotion:true}});assert.equal(saved.status,200);assert(saved.body.roster_fields.includes('Team Awards'));assert(saved.body.roster_fields.includes('Contact Number'));
+ const row={name:'Sample A',quota:2,details:{UG:'npcc',Awards:'HTC Individual; 5 years',Promotion:'SCI','Team Awards':'NDP 2024','Team Award Representative':'NDP 2024','Contact Number':'91234567'}};
+ const preview=await invoke('previewImport','coordinator',{kind:'trainees',rows:[row,{...row,name:'Invalid',details:{...row.details,Awards:'Unknown'}},{...row,name:'Ineligible',details:{...row.details,'Team Awards':''}}]});assert.equal(preview.body.issues[0],'Valid');assert.match(preview.body.issues[1],/Unknown award/);assert.match(preview.body.issues[2],/must be members/);
+ const tid='00000000-0000-4000-8000-000000000099';const t={id:tid,event_id:A,name:'Sample A',quota:2,details:model.validateAwardDetails(catalog,row.details),arrived_at:'now'};tables.trainees.push(t);
+ const guest={name:'Linked Guest',category:'Guest',inviter_name:'sample a',attendance_phone:'91234567',import_ug:'NPCC',import_rsvp:'Yes'};
+ const guestPreview=await invoke('previewImport','coordinator',{kind:'guests',rows:[guest,{...guest,name:'Second'},{...guest,name:'Third'},{...guest,name:'Wrong',inviter_name:'Not found'}]});assert.deepEqual(guestPreview.body.issues.slice(0,2),['Valid','Valid']);assert.match(guestPreview.body.issues[2],/allocation exceeded/);assert.match(guestPreview.body.issues[3],/Inviter not found/);
+ const imported=await invoke('import','coordinator',{rows:[guest]});assert.equal(imported.status,200);const rpc=mutations.findLast(x=>x[0]==='rpc'&&x[1]==='import_event_guests_v014');assert.equal(rpc[2].entries[0].trainee_id,tid);assert.equal(rpc[2].entries[0].attendance_phone,'91234567');
+ const data=report.reportData(saved.body,[{name:'G',category:'Guest',trainee_id:tid,arrived_at:'now'}],[t],[],false);const npcc=data.corpsReports.find(g=>g.name==='NPCC'),ncdcc=data.corpsReports.find(g=>g.name==='NCDCC');assert.equal(npcc.metrics.find(x=>x.name==='HTC Individual').arrived,1);assert.equal(npcc.metrics.find(x=>x.name==='5 Years').arrived,1);assert.equal(npcc.metrics.find(x=>x.name==='Guests').arrived,1);assert.equal(npcc.teams[0].representatives[0].name,'Sample A');assert.equal(ncdcc.teams[0].representatives.length,0);assert.equal(ncdcc.metrics.find(x=>x.name==='HTC Individual').arrived,0);
+ tables.trainees.pop();tables.events[0]=prior;
 });
 await check('usher endpoints disabled for all identities',async()=>{for(const role of ['usher','coordinator','usher-link'])for(const action of ['usherSession','usherLookup','usherSearch','usherMark','usherList'])assert.equal((await invoke(action,role,{usher_id:U1})).status,403)});
 await check('disabled, revoked and first-login accounts denied',async()=>{assert.equal((await invoke('events','disabled')).status,401);assert.equal((await invoke('events','revoked')).status,401);assert.equal((await invoke('events','temp')).status,403)});

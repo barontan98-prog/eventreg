@@ -1,0 +1,5 @@
+'use client';
+export default function AwardsDashboard({groups=[]}){
+ if(!groups.length)return null;
+ return <section><h2>Awards &amp; Promotions SITREP</h2><div className="corps-grid">{groups.map((g,i)=><div className="corps-panel" key={g.name}><h3 className={'corps-heading corps-'+i%4}>{g.name}</h3><div className="corps-metrics">{g.metrics.map(m=><div className="corps-card" key={m.name}><span>{m.name}</span><strong>{m.arrived}<small> / {m.expected}</small></strong><span className="muted">Present</span></div>)}</div>{g.teams.length>0&&<><h3>Team representatives</h3><div className="team-reps">{g.teams.map(t=><article key={t.name}><div><b>{t.name}</b><small>{t.present}/{t.members} members present</small></div>{t.representatives.length?t.representatives.map((r,n)=><span key={n} className={'tag '+(r.present?'green':'rep-absent')}>{r.name||'Representative'} · {r.present?'Present':'Not present'}</span>):<span className="tag rep-absent">No representative</span>}</article>)}</div></>}</div>)}</div></section>
+}

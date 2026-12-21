@@ -314,3 +314,15 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 .workspace-config-order{display:flex;justify-content:flex-end;align-items:center;gap:5px}
 .workspace-config-order button{width:34px;padding:5px;font-size:17px}
 @media(max-width:760px){.workspace-config-row{grid-template-columns:minmax(0,1fr) 90px;gap:10px}.workspace-config-toggle{grid-column:1/-1}.workspace-config-name{grid-column:1}.workspace-config-order{grid-column:2}.workspace-config-order .muted{font-size:11px}}
+
+/* Configurable awards SITREP and nominal roll */
+.corps-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,350px),1fr));gap:16px}
+.corps-panel{border:1px solid #2b2b31;border-radius:9px;overflow:hidden;padding:12px;background:#111114}
+.corps-heading{font-size:16px;padding:12px;text-align:center;border-radius:5px;color:#07111c;margin:0 0 12px;background:#83b7e4}
+.corps-heading.corps-1{background:#f9a43f;color:#1b1105}.corps-heading.corps-2{background:#aab6fb}.corps-heading.corps-3{background:#8bcab2}
+.corps-metrics,.award-choice-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.corps-card{display:flex;flex-direction:column;gap:6px;border:1px solid #2b2b31;border-radius:6px;padding:12px;min-width:0;background:#19191e;overflow-wrap:anywhere}
+.corps-card>span:first-child{font-size:12px;font-weight:650;min-height:30px}.corps-card strong{font-size:24px}.corps-card strong small{font-size:12px;color:#a0a0aa;font-weight:400}
+.team-reps{display:grid;gap:8px}.team-reps article{display:flex;flex-direction:column;gap:6px;padding:10px;border:1px solid #2b2b31;border-radius:6px;background:#19191e}.team-reps article small{display:block;color:#a1a1a9}.tag.rep-absent{background:#3b1c25;color:#ffaebd;border:1px solid #71333f}
+.award-options{border:1px solid #33333b;border-radius:7px;padding:12px;min-width:0}.award-options legend{color:#efeff3;font-weight:650}.award-options .check{overflow-wrap:anywhere}
+@media(max-width:600px){.award-choice-grid{grid-template-columns:1fr}.corps-card{padding:9px}}
