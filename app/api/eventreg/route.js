@@ -2,8 +2,8 @@ import {accountActor,accountAction} from './accounts';
 import {can,eventAccess,actionPermission} from '../../access-model';
 import {validateLayout} from '../../seating-model';
 import {normaliseSettings,reportData,reportText} from '../../sitrep-model';
-import {workspacePreset,validateWorkspaceConfig} from '../../workspace-config';
-import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,participantToken} from '../../attendance-config';
+import {workspacePreset,validateWorkspaceConfig,workspaceConfig} from '../../workspace-config';
+import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,activeGuest,participantFields,participantToken} from '../../attendance-config';
 import {attendanceContact,rosterAttendance,guestRsvp,detailValue} from '../../attendance-model';
 import {createClient} from '@supabase/supabase-js';
 import {nameKey,fileKey,selectAsset,numberKey,artworkKey} from '../../ticket-model';
@@ -14,7 +14,7 @@ const str=(v,n=200)=>String(v??'').trim().slice(0,n);
 const equal=(a,b)=>{if(!a||!b)return false;const x=Buffer.from(a),y=Buffer.from(b);return x.length===y.length&&timingSafeEqual(x,y)};
 const ok=(r)=>{if(r.error)throw Error(r.error.message);return r.data};
 const fail=(message,status=400)=>Response.json({error:message},{status});
-const safeEvent=e=>({id:e.id,name:e.name,venue:e.venue,event_date:e.event_date,fields:e.fields,quota:e.quota,public_open:e.public_open,trainee_open:e.trainee_open,inviter_label:e.inviter_label,organisation_mode:e.organisation_mode});
+const safeEvent=e=>({id:e.id,name:e.name,venue:e.venue,event_date:e.event_date,fields:e.fields,quota:e.quota,public_open:e.public_open,trainee_open:e.trainee_open,inviter_label:e.inviter_label,organisation_mode:e.organisation_mode,qr_codes_enabled:workspaceConfig(e).features.qrCodes});
 const guestInput=(g,e,category)=>{const name=str(g.name);if(!name)throw Error('Guest name required');if(!e.categories.includes(category))throw Error('Invalid category');if(e.organisation_mode==='required'&&!str(g.organisation))throw Error('Organisation is required');const details={};for(const f of e.fields||[]){const v=str(g.details?.[f.id||f.label]??g.details?.[f.legacyLabel||f.label],500);if(f.required&&!v)throw Error(f.label+' is required');if(v&&['select','radio','checkbox'].includes(f.type)){const values=f.type==='checkbox'?v.split(' | '):[v];if(values.some(x=>!(f.options||[]).includes(x)))throw Error('Invalid option for '+f.label)}if(v&&f.type==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw Error(f.label+' must be a valid email');if(v&&f.type==='tel'&&!/^[+0-9() .-]{5,40}$/.test(v))throw Error(f.label+' must be a valid phone number');if(v&&f.type==='number'&&!Number.isFinite(Number(v)))throw Error(f.label+' must be a number');details[f.id||f.label]=v}return {event_id:e.id,name,category,organisation:e.organisation_mode==='hidden'?'':str(g.organisation),seat:str(g.seat,40),details}};
 async function all(db,table,eid){let rows=[];for(let i=0;;i+=500){const r=ok(await db.from(table).select('*').eq('event_id',eid).order('id').range(i,i+499));rows.push(...r);if(r.length<500)return rows}}
 export async function POST(req){const audit={};let response=await handle(req,audit);if(audit.actor&&audit.actor.role!=='coordinator'&&response.ok&&['saveGuest','edit','import'].includes(audit.action)){const value=await response.json(),strip=v=>{if(!v||typeof v!=='object')return v;const {token,...rest}=v;return rest};response=Response.json(Array.isArray(value)?value.map(strip):strip(value));}if(audit.actor&&audit.actor.role!=='coordinator'&&response.ok&&['settings','rosterFields','attendanceMapping'].includes(audit.action)){const {seating_layout,...value}=await response.json();response=Response.json(value);}if(audit.actor&&response.ok&&audit.write){try{let outcome='accepted',target=audit.target,event=audit.event;if(['scan','manual','counterScan','undoAttendance','usherMark','create'].includes(audit.action)){const r=await response.clone().json();if(['scan','manual','counterScan'].includes(audit.action)){outcome=r.status||outcome;target=r.guest?.id||target;}else if(audit.action==='undoAttendance')outcome=r.undone?'undone':'not_changed';else if(audit.action==='usherMark')outcome=r.guest?.seated_at?'seated':'not_seated';else if(audit.action==='create')event=r.id||event;}await audit.db.from('eventreg_user_activity').insert({actor_id:audit.actor.id,actor_name:audit.actor.name,event_id:uuid.test(event||'')?event:null,action:audit.action,outcome,target_id:uuid.test(target||'')?target:null});}catch{}}response.headers.set('Cache-Control','no-store');return response;}
@@ -35,7 +35,7 @@ async function handle(req,audit){try{
  if(a==='create'){
   if(!admin)return fail('Not authorised',401);if(!str(b.name))throw Error('Event name required');
   const workspace=workspacePreset(b.event_type||'custom'),row={name:str(b.name),venue:str(b.venue),event_date:str(b.event_date),workspace_config:workspace};
-  if(workspace.type!=='custom'){row.inviter_label=workspace.type==='htc'?'Awardee':'Trainee';const categories=['General','VIP','Awardee','Trainee Guest'];row.attendance_config=validateAttendanceConfig(attendancePreset(workspace.type,{inviter_label:row.inviter_label,categories}));row.categories=[...new Set([...categories,...row.attendance_config.groups.flatMap(g=>g.categories)])];}
+  if(workspace.type!=='custom'){row.sitrep_settings=normaliseSettings({awards:workspace.type==='htc',promotion:workspace.type==='htc'});row.inviter_label=workspace.type==='htc'?'Awardee':'Trainee';const categories=['General','VIP','Awardee','Trainee Guest'];row.attendance_config=validateAttendanceConfig(attendancePreset(workspace.type,{inviter_label:row.inviter_label,categories}));row.categories=[...new Set([...categories,...row.attendance_config.groups.flatMap(g=>g.categories)])];}
   return Response.json(ok(await db.from('events').insert(row).select().single()));
  }
  if(!uuid.test(b.event||''))return fail('Invalid event');
@@ -43,8 +43,18 @@ async function handle(req,audit){try{
  const e=ok(await db.from('events').select('*').eq('id',b.event).single());
  if(a==='workspaceSave'){
   if(!admin)return fail('Event Coordinator only',403);
-  const config=validateWorkspaceConfig(b.config,e),patch={workspace_config:config};
-  if(b.applyAttendance===true&&config.type!=='custom'){
+  const title=b.inviterLabel===undefined?e.inviter_label:str(b.inviterLabel,40);
+  if(b.inviterLabel!==undefined&&!['Trainee','Awardee',e.inviter_label].includes(title))throw Error('Invalid participant type');
+  const config=validateWorkspaceConfig(b.config,{...e,inviter_label:title}),patch={workspace_config:config};
+  if(b.attendance!==undefined){
+   patch.inviter_label=title;patch.attendance_config=validateAttendanceConfig({...b.attendance,participant:{...b.attendance.participant,label:title}});
+   patch.categories=[...new Set([...(e.categories||[]),...patch.attendance_config.groups.flatMap(g=>g.categories)])];if(patch.categories.length>40)throw Error('Maximum of 40 event categories');
+   patch.sitrep_settings=normaliseSettings(b.sitrep);
+   const selected=patch.attendance_config.participant.verifyFields;
+   const fields=participantFields.filter(([id])=>selected.includes(id)||id==='awards'&&patch.sitrep_settings.awards||id==='promotion'&&patch.sitrep_settings.promotion).map(([id, label])=>({category:'UG',designation:'Designation',area:'Area / Division',unit:'Unit',team:'Team Award Representative'})[id]||label);
+   patch.roster_fields=[...new Set([...(e.roster_fields||[]),...fields])];if(patch.roster_fields.length>30)throw Error('Maximum of 30 nominal roll fields');
+  }
+  if(b.attendance===undefined&&b.applyAttendance===true&&config.type!=='custom'){
    patch.attendance_config=validateAttendanceConfig(attendancePreset(config.type,e));
    patch.categories=[...new Set([...(e.categories||[]),...patch.attendance_config.groups.flatMap(g=>g.categories)])];
    if(patch.categories.length>40)throw Error('Maximum of 40 event categories');
@@ -72,8 +82,8 @@ async function handle(req,audit){try{
  const deskData=async(c=null)=>{
   const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name])),rows=await all(db,'guests',e.id);
   const allowed=x=>!c?.categories?.length||c.categories.includes(x.category), open=!c||c.status==='Open';
-  const allInviters=roster.map(t=>rosterAttendance(t,e)).filter(allowed),ts=config.participant.enabled?allInviters:[],gs=rows.filter(allowed);
-  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories,attendance_config:config},inviters:open?allInviters.map(({id,name})=>({id,name})):[],expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>attendanceGuest(g,names)):[],trainees:open?ts:[]};
+  const allInviters=roster.map(t=>rosterAttendance(t,e)).filter(allowed),ts=config.participant.enabled?allInviters:[],gs=rows.filter(g=>allowed(g)&&activeGuest(config,g.category));
+  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories,attendance_config:config,workspace_config:e.workspace_config},inviters:open?allInviters.map(({id,name})=>({id,name})):[],expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>attendanceGuest(g,names)):[],trainees:open?ts:[]};
  };
  const deskWrite=async(c=null)=>{
   const station=c?.name||str(b.counter,80)||'Counter';
@@ -97,7 +107,7 @@ async function handle(req,audit){try{
    if(r.trainee)r.trainee=rosterAttendance(r.trainee,e);return Response.json(r);
   }
   const g=b.guest||{},group=guestGroup(config,str(g.category));
-  if(!group?.walkIn)return fail('Walk-in registration disabled for this group',403);
+  if(!group?.walkIn||group.enabled===false)return fail('Walk-in registration disabled for this group',403);
   if(!group.showInviter&&g.trainee_id)return fail('This group does not accept an inviter',400);
   const entry=guestInput(g,!group.showInviter&&e.organisation_mode==='hidden'?{...e,organisation_mode:'optional'}:e,str(g.category)),inviter=g.trainee_id||null;
   if(inviter&&!uuid.test(inviter))throw Error('Invalid inviter');
@@ -124,6 +134,7 @@ async function handle(req,audit){try{
   if(a==='counterTrainee'||a==='counterWalkin'||a==='counterResolve')return await deskWrite(c);
   let token=b.token,method=b.method==='Manual'?'Manual':'QR';if(method==='Manual'){if(!uuid.test(b.id||''))return fail('Invalid guest');const g=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).maybeSingle());token=g?.token;}
   if(!uuid.test(token||''))return Response.json({status:'invalid'});
+  if(config.groups.some(g=>g.enabled===false)){const guest=ok(await db.from('guests').select('category').eq('event_id',e.id).eq('token',token).maybeSingle());if(guest&&!activeGuest(config,guest.category))return Response.json({status:'disabled'});}
   const r=ok(await db.rpc('counter_checkin',{eid:e.id,cid:c.id,secret_hash:digest,tok:token,method}));
   if(r.guest){const t=r.guest.trainee_id?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',r.guest.trainee_id).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
  }
@@ -132,10 +143,10 @@ async function handle(req,audit){try{
   if(!['Overview','SITREP','Registration Counters','Seating Management','Reports'].some(m=>can(actor,m)))return fail('Not authorised',403);
   const overview=can(actor,'Overview')||can(actor,'SITREP')||can(actor,'Reports'),counterView=can(actor,'Registration Counters'),seatingView=can(actor,'Seating Management');
   const gs=await all(db,'guests',e.id),ts=overview?await all(db,'trainees',e.id):[],cs=counterView||can(actor,'SITREP')?await all(db,'registration_counters',e.id):[];
-  const r={};if(overview){r.expected=gs.length;r.arrived=gs.filter(g=>g.arrived_at).length;r.trainees=ts.length;r.traineeArrived=config.participant.enabled?ts.filter(t=>t.arrived_at).length:0;r.quota=ts.reduce((n,t)=>n+(t.quota??e.quota),0);r.registered=gs.filter(g=>g.trainee_id).length;r.categories=reportData(e,gs,ts,[],false).categories;}
-  if(counterView)r.counters=cs.filter(c=>!c.archived).map(c=>({id:c.id,name:c.name,personnel:c.personnel,status:c.status,last_seen:c.last_seen,count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length}));
+  const r={};if(overview){r.expected=gs.filter(g=>activeGuest(config,g.category)).length;r.arrived=gs.filter(g=>g.arrived_at&&activeGuest(config,g.category)).length;r.trainees=ts.length;r.traineeArrived=config.participant.enabled?ts.filter(t=>t.arrived_at).length:0;r.quota=ts.reduce((n,t)=>n+(t.quota??e.quota),0);r.registered=gs.filter(g=>g.trainee_id).length;r.categories=reportData(e,gs,ts,[],false).categories;}
+  if(counterView)r.counters=cs.filter(c=>!c.archived).map(c=>({id:c.id,name:c.name,personnel:c.personnel,status:c.status,last_seen:c.last_seen,count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id&&activeGuest(config,g.category)).length}));
   if(seatingView||can(actor,'SITREP')){r.allocated=gs.filter(g=>g.seating_target).length;r.seated=gs.filter(g=>g.seated_at&&g.arrived_at).length;r.zones=(e.seating_layout?.targets||[]).filter(t=>t.type==='zone').map(t=>({name:t.label,capacity:t.capacity,allocated:gs.filter(g=>g.seating_target===t.id).length,seated:gs.filter(g=>g.seating_target===t.id&&g.seated_at&&g.arrived_at).length}));}
-  if(can(actor,'SITREP')){r.sitreps={};for(const reg of [false,true]){const d=reportData(e,gs,ts,cs,reg),cfg={...normaliseSettings(e.sitrep_settings),outstanding:false};r.sitreps[reg?'Registration':'Attendance']={metrics:d.metrics,percent:d.percent,categories:d.categories,byCounter:reg?[]:d.byCounter,text:reportText(e,d,cfg,reg,new Date(),true)}}r.sitrep_settings=normaliseSettings(e.sitrep_settings);}
+  if(can(actor,'SITREP')){r.sitreps={};for(const reg of [false,true]){const d=reportData(e,gs,ts,cs,reg),cfg={...normaliseSettings(e.sitrep_settings),outstanding:false};r.sitreps[reg?'Registration':'Attendance']={metrics:cfg.overall?d.metrics:[],percent:cfg.percentage&&cfg.overall?d.percent:null,categories:[...(cfg.category?d.categories:[]),...d.awardRows],byCounter:reg||!cfg.counter?[]:d.byCounter,text:reportText(e,d,cfg,reg,new Date(),true)}}r.sitrep_settings=normaliseSettings(e.sitrep_settings);}
   return Response.json(r);
  }
  if(!admin){
@@ -161,7 +172,7 @@ async function handle(req,audit){try{
  }
  if(['counterList','counterSave','counterRotate','counterArchive'].includes(a)){
   if(!admin)return fail('Admin only',403);
-  if(a==='counterList'){const cs=await all(db,'registration_counters',e.id),gs=await all(db,'guests',e.id),ts=await all(db,'trainees',e.id),logs=await all(db,'attendance_log',e.id);return Response.json({counters:cs.map(c=>({...counterPublic(c),count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length,participant_count:ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length,last_activity:logs.filter(l=>l.counter_id===c.id).reduce((v,l)=>!v||l.at>v?l.at:v,null)})),logs:logs.map(l=>({...l,participant_name:ts.find(t=>t.id===l.trainee_id)?.name||''}))});}
+  if(a==='counterList'){const cs=await all(db,'registration_counters',e.id),gs=await all(db,'guests',e.id),ts=await all(db,'trainees',e.id),logs=await all(db,'attendance_log',e.id);return Response.json({counters:cs.map(c=>({...counterPublic(c),count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id&&activeGuest(config,g.category)).length,participant_count:config.participant.enabled?ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,last_activity:logs.filter(l=>l.counter_id===c.id).reduce((v,l)=>!v||l.at>v?l.at:v,null)})),logs:logs.map(l=>({...l,participant_name:ts.find(t=>t.id===l.trainee_id)?.name||''}))});}
   if(b.id&&!uuid.test(b.id))throw Error('Invalid counter');
   if(a==='counterArchive'){if(!b.id)throw Error('Select counter');ok(await db.from('registration_counters').update({archived:true,status:'Closed',last_seen:null}).eq('event_id',e.id).eq('id',b.id));return Response.json({ok:true});}
   if(a==='counterRotate'){if(!b.id)throw Error('Select counter');const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').update({credential_hash:hash(secret),last_seen:null}).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{})});}
@@ -175,6 +186,7 @@ async function handle(req,audit){try{
   if(!admin){const {count,error}=await db.from('registration_counters').select('id',{count:'exact',head:true}).eq('event_id',e.id).eq('archived',false);if(error)throw Error(error.message);if(count) return fail('Use your assigned registration counter link',403);}
   let token=b.token;if(a==='manual'){if(!uuid.test(b.id||''))throw Error('Invalid guest');token=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).single()).token;}
   if(!uuid.test(token||''))return Response.json({status:'invalid'});
+  if(config.groups.some(g=>g.enabled===false)){const guest=ok(await db.from('guests').select('category').eq('event_id',e.id).eq('token',token).maybeSingle());if(guest&&!activeGuest(config,guest.category))return Response.json({status:'disabled'});}
   const r=ok(await db.rpc('attendance_checkin',{eid:e.id,tok:token,station:str(b.counter,80)||'Counter',method:a==='manual'?'Manual':'QR'}));
   if(r.guest){const t=r.guest.trainee_id?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',r.guest.trainee_id).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
  }
@@ -189,7 +201,7 @@ async function handle(req,audit){try{
  if(a==='undoAttendance'){if(!uuid.test(b.id||''))throw Error('Invalid guest');return Response.json({undone:ok(await db.rpc('attendance_undo',{eid:e.id,gid:b.id,station:str(b.counter,80)||'Counter'}))});}
  if(a==='attendanceConfigSave'){
   const config=validateAttendanceConfig(b.config),categories=[...new Set([...(e.categories||[]),...config.groups.flatMap(g=>g.categories)])];if(categories.length>40)throw Error('Maximum of 40 event categories');
-  const row=ok(await db.from('events').update({attendance_config:config,categories}).eq('id',e.id).select().single());
+  const row=ok(await db.from('events').update({attendance_config:config,categories,inviter_label:config.participant.label}).eq('id',e.id).select().single());
   const {seating_layout,...rest}=row;return Response.json(rest);
  }
  if(a==='attendanceMapping'){const mapping={};for(const k of ['phone','car_plate']){const v=b.mapping?.[k]||'';if(v&&v!=='none'&&!(e.fields||[]).some(f=>(f.id||f.label)===v))throw Error('Invalid field mapping');mapping[k]=v;}return Response.json(ok(await db.from('events').update({attendance_fields:mapping}).eq('id',e.id).select().single()));}
@@ -203,7 +215,7 @@ async function handle(req,audit){try{
   if(result.error){if(b.kind==='trainees'&&result.error.code==='23503')throw Error('Cannot delete an inviter with registered guests. Delete their guests first.');throw Error(result.error.message);}
   return Response.json({deleted:result.count});
  }
- if(a==='settings'){const cats=[...new Set((b.categories||[]).map(x=>str(x,80)).filter(Boolean))];if(!cats.length||cats.length>40)throw Error('Provide 1–40 categories');const quota=Number(b.quota);if(!Number.isInteger(quota)||quota<0||quota>100)throw Error('Invalid quota');const fields=(b.fields||[]).slice(0,30).map(f=>({id:uuid.test(f.id||'')?f.id:crypto.randomUUID(),legacyLabel:str((e.fields||[]).find(x=>x.id===f.id&&f.id)?.legacyLabel||(!((e.fields||[]).some(x=>x.id===f.id&&f.id))&&(e.fields||[]).some(x=>!x.id&&x.label===f.legacyLabel)?f.legacyLabel:''),500)||undefined,column:str(f.column,120),description:str(f.description,1000),label:str(f.label,500),required:!!f.required,type:['text','textarea','select','radio','checkbox','number','date','email','tel'].includes(f.type)?f.type:'text',options:Array.isArray(f.options)?[...new Set(f.options.map(x=>str(x,100)).filter(Boolean))].slice(0,50):[]})).filter(f=>f.label);if(new Set(fields.map(f=>f.id)).size!==fields.length)throw Error('Duplicate field ID');if(new Set(fields.map(f=>(f.column||f.label).toLowerCase())).size!==fields.length)throw Error('Duplicate registry column name');if(new Set(fields.map(f=>f.label)).size!==fields.length)throw Error('Duplicate field label');if(fields.some(f=>['select','radio','checkbox'].includes(f.type)&&(!f.options.length||f.options.some(o=>o.includes(' | ')))))throw Error('Choice fields require options without the separator |');return Response.json(ok(await db.from('events').update({name:str(b.name)||e.name,venue:str(b.venue),event_date:str(b.event_date),categories:cats,quota,fields,inviter_label:str(b.inviter_label,40)||'Trainee',organisation_mode:['hidden','optional','required'].includes(b.organisation_mode)?b.organisation_mode:'optional',invited_category:cats.includes(b.invited_category)?b.invited_category:null,self_category:cats.includes(b.self_category)?b.self_category:null,public_open:!!b.public_open,trainee_open:!!b.trainee_open}).eq('id',e.id).select().single()));}
+ if(a==='settings'){const cats=[...new Set((b.categories||[]).map(x=>str(x,80)).filter(Boolean))];if(!cats.length||cats.length>40)throw Error('Provide 1–40 categories');const quota=Number(b.quota);if(!Number.isInteger(quota)||quota<0||quota>100)throw Error('Invalid quota');const fields=(b.fields||[]).slice(0,30).map(f=>({id:uuid.test(f.id||'')?f.id:crypto.randomUUID(),legacyLabel:str((e.fields||[]).find(x=>x.id===f.id&&f.id)?.legacyLabel||(!((e.fields||[]).some(x=>x.id===f.id&&f.id))&&(e.fields||[]).some(x=>!x.id&&x.label===f.legacyLabel)?f.legacyLabel:''),500)||undefined,column:str(f.column,120),description:str(f.description,1000),label:str(f.label,500),required:!!f.required,type:['text','textarea','select','radio','checkbox','number','date','email','tel'].includes(f.type)?f.type:'text',options:Array.isArray(f.options)?[...new Set(f.options.map(x=>str(x,100)).filter(Boolean))].slice(0,50):[]})).filter(f=>f.label);if(new Set(fields.map(f=>f.id)).size!==fields.length)throw Error('Duplicate field ID');if(new Set(fields.map(f=>(f.column||f.label).toLowerCase())).size!==fields.length)throw Error('Duplicate registry column name');if(new Set(fields.map(f=>f.label)).size!==fields.length)throw Error('Duplicate field label');if(fields.some(f=>['select','radio','checkbox'].includes(f.type)&&(!f.options.length||f.options.some(o=>o.includes(' | ')))))throw Error('Choice fields require options without the separator |');return Response.json(ok(await db.from('events').update({name:str(b.name)||e.name,venue:str(b.venue),event_date:str(b.event_date),categories:cats,quota,fields,inviter_label:e.inviter_label||'Trainee',organisation_mode:['hidden','optional','required'].includes(b.organisation_mode)?b.organisation_mode:'optional',invited_category:cats.includes(b.invited_category)?b.invited_category:null,self_category:cats.includes(b.self_category)?b.self_category:null,public_open:!!b.public_open,trainee_open:!!b.trainee_open}).eq('id',e.id).select().single()));}
  if(a==='saveGuest'){const g=guestInput(b.guest,e,str(b.guest.category)||e.categories[0]);const inviter=b.guest.trainee_id||null;const gid=b.guest.id||null;if((inviter&&!uuid.test(inviter))||(gid&&!uuid.test(gid)))throw Error('Invalid guest or inviter');return Response.json(ok(await db.rpc('save_admin_guest',{eid:e.id,gid,inviter,entry:g})));}
  if(a==='previewImport'||a==='import'||a==='importTrainees'){
   const kind=a==='previewImport'?b.kind:a==='importTrainees'?'trainees':'guests';

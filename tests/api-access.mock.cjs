@@ -61,6 +61,24 @@ await check('workspace configuration is event-specific, coordinator-only and non
  delete tables.events[0].workspace_config;delete tables.events[0].attendance_config;tables.events[0].categories=['Guest','VIP'];
  const created=await invoke('create','coordinator',{name:'Test HTC',event_type:'htc'});assert.equal(created.status,200);assert.equal(created.body.workspace_config.type,'htc');assert.equal(created.body.attendance_config.participant.label,'Awardee');tables.events.pop();
 });
+await check('v0.13 unified event configuration applies to label, desks, QR output, SITREP and roster fields',async()=>{
+ const model=load(path.join(root,'app/workspace-config.js')),report=load(path.join(root,'app/sitrep-model.js'));
+ const prior={...tables.events[0]},other=JSON.stringify(tables.events[1]),before=JSON.stringify(tables.guests);
+ const config={...model.workspacePreset('htc'),features:{qrCodes:false,guestAllocations:false}};
+ const attendance={participant:{enabled:true,label:'Trainee',verifyFields:['awards','promotion']},groups:[{id:'guest',label:'Guests',fallback:true,enabled:false},{id:'vip',label:'VIP',categories:['VIP'],enabled:true}]};
+ const payload={config,inviterLabel:'Awardee',attendance,sitrep:{registration:false,category:false,counter:false,awards:true,promotion:true,groupTotals:false}};
+ assert.equal((await invoke('workspaceSave','observer',payload)).status,403);
+ const saved=await invoke('workspaceSave','coordinator',payload);assert.equal(saved.status,200);
+ assert.equal(saved.body.inviter_label,'Awardee');assert.equal(saved.body.attendance_config.participant.label,'Awardee');assert(saved.body.roster_fields.includes('Awards'));
+ assert.equal(model.qrToolsEnabled(saved.body),false);assert(!model.visibleModules(saved.body,()=>true).includes('E-Ticket Readiness Check'));
+ assert.equal((await invoke('publicEvent','')).body.qr_codes_enabled,false);
+ const desk=await invoke('deskSession','coordinator');assert.deepEqual(desk.body.rows.map(g=>g.id),[G2]);
+ const walk=await invoke('deskWalkin','coordinator',{guest:{category:'Guest',name:'Blocked'}});assert.equal(walk.status,403);
+ const data=report.reportData(saved.body,tables.guests,[{name:'A',details:{Awards:'Service Award',Promotion:'HO'},arrived_at:'now'}],[],false);
+ assert.equal(data.numerator,1);assert.equal(data.denominator,2);assert(data.awardRows.some(x=>x.name==='Awards — Service Award'&&x.arrived===1));
+ assert(!data.metrics.some(x=>x[0]==='VIP present'));assert.equal(JSON.stringify(tables.events[1]),other);assert.equal(JSON.stringify(tables.guests),before);
+ tables.events[0]=prior;
+});
 await check('usher endpoints disabled for all identities',async()=>{for(const role of ['usher','coordinator','usher-link'])for(const action of ['usherSession','usherLookup','usherSearch','usherMark','usherList'])assert.equal((await invoke(action,role,{usher_id:U1})).status,403)});
 await check('disabled, revoked and first-login accounts denied',async()=>{assert.equal((await invoke('events','disabled')).status,401);assert.equal((await invoke('events','revoked')).status,401);assert.equal((await invoke('events','temp')).status,403)});
 await check('old shared secrets cannot access administrative APIs',async()=>{assert.equal((await invoke('login','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-counter')).status,401)});

@@ -9,17 +9,20 @@ export function defaultModuleName(id,event={}){
 export function workspacePreset(type='custom'){
  if(!knownTypes.has(type))throw Error('Invalid event type');
  const modules=type==='cltc'||type==='otc'?workspaceModules.filter(x=>!['E-Ticket Readiness Check','Seating Management'].includes(x)):[...workspaceModules];
- return {version:1,type,modules,labels:{}};
+ return {version:1,type,modules,labels:{},features:{qrCodes:true,guestAllocations:true}};
 }
 export function validateWorkspaceConfig(v,event={}){
  if(!v||!knownTypes.has(v.type)||!Array.isArray(v.modules)||v.modules.length>workspaceModules.length||v.modules.some(m=>!workspaceModules.includes(m))||new Set(v.modules).size!==v.modules.length||!v.modules.includes('Overview'))throw Error('Invalid workspace modules. Event Overview must remain enabled.');
  const labels={};if(v.labels&&typeof v.labels==='object'&&!Array.isArray(v.labels)){for(const m of workspaceModules){if(typeof v.labels[m]==='string'){const val=v.labels[m].trim();if(val.length>60)throw Error('Module names must be 60 characters or fewer');if(val)labels[m]=val;}}}
  const names=v.modules.map(m=>(labels[m]||defaultModuleName(m,event)).toLowerCase());const reserved=['workspace settings','user management','role & permissions','my account','sign out','delete event'];if(new Set(names).size!==names.length||names.some(n=>reserved.includes(n)))throw Error('Visible module names must be unique and cannot use reserved system names');
- return {version:1,type:v.type,modules:['Overview',...v.modules.filter(m=>m!=='Overview')],labels};
+ return {version:1,type:v.type,features:{qrCodes:v.features?.qrCodes!==false,guestAllocations:v.features?.guestAllocations!==false},modules:['Overview',...v.modules.filter(m=>m!=='Overview')],labels};
 }
 export function workspaceConfig(event={}){
  if(event?.workspace_config?.version===1){try{return validateWorkspaceConfig(event.workspace_config,event)}catch{}}
  return workspacePreset();
 }
 export const moduleName=(id,event)=>workspaceConfig(event).labels[id]||defaultModuleName(id,event);
-export const visibleModules=(event,hasPermission)=>workspaceConfig(event).modules.filter(hasPermission);
+export const visibleModules=(event,hasPermission)=>workspaceConfig(event).modules.filter(m=>hasPermission(m)&&(m!=='E-Ticket Readiness Check'||qrToolsEnabled(event)));
+
+export const eventFeatures=event=>workspaceConfig(event).features;
+export const qrToolsEnabled=event=>eventFeatures(event).qrCodes&&workspaceConfig(event).modules.includes('QR Generator');
