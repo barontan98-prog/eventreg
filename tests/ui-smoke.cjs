@@ -19,7 +19,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign in to EventReg'}).waitFor();
-  await page.getByText('v0.17',{exact:true}).waitFor();
+  await page.getByText('v0.17.1',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
@@ -36,7 +36,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.17',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.17.1',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'School leaders',exact:true}).click();
   await page.getByRole('heading',{name:'School leaders Nominal Roll'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Delete All'}).count(),0);
@@ -58,6 +58,13 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByText('Import Awards Matrix',{exact:true}).click();
   const grid=page.getByRole('grid',{name:'Awardee Nominal Roll editable table'});await grid.waitFor();
   assert.equal(await grid.locator('.grid-multiline > span').count(),5);
+  // Verify actual vertical geometry, not merely that separate elements exist.
+  const awardsCell=grid.locator('td').filter({has:page.locator('.grid-multiline > span',{hasText:'Service Award'})}).first();
+  const bounds=await awardsCell.evaluate(el=>({cell:el.getBoundingClientRect().toJSON(),lines:[...el.querySelectorAll('.grid-multiline > span')].map(n=>n.getBoundingClientRect().toJSON())}));
+  assert.equal(bounds.lines.length,2);
+  assert(bounds.lines[1].top>=bounds.lines[0].bottom,'Awards must occupy separate vertical lines');
+  assert(bounds.cell.bottom>=bounds.lines[1].bottom,'Cell height must encompass all awards');
+
   const size=await grid.locator('.grid-rowno input').evaluateAll(els=>els.map(e=>[getComputedStyle(e).width,getComputedStyle(e).height]));assert.deepEqual(size[0],size[1]);
   assert.equal(await grid.locator('tbody td').first().evaluate(e=>getComputedStyle(e).borderRightWidth),'0px');
   await page.getByLabel('Rows to insert').fill('2');await page.getByRole('button',{name:'Insert rows',exact:true}).click();
@@ -70,6 +77,10 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByRole('button',{name:'Save changes (1)',exact:true}).click();await page.getByText(/Registry conflict: participant changed/).waitFor();
   page.once('dialog',d=>d.accept());await page.getByRole('button',{name:'Discard drafts'}).click();
   await page.getByRole('button',{name:'Classic list',exact:true}).click();
+  assert.equal(await page.locator('td .grid-multiline > span').count(),5);
+  const classicBounds=await page.locator('td .grid-multiline').filter({hasText:'Service Award'}).first().evaluate(el=>[...el.children].map(n=>n.getBoundingClientRect().toJSON()));
+  assert(classicBounds[1].top>=classicBounds[0].bottom,'Classic table awards must also occupy separate lines');
+
   await page.getByRole('button',{name:'Edit',exact:true}).click();
   await page.getByRole('heading',{name:'Award / promotion allocation'}).waitFor();
   assert.equal(await page.getByRole('group',{name:'Team Award Representative',exact:true}).getByRole('checkbox',{name:'NDP 2024'}).isChecked(),true);
@@ -164,6 +175,13 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByRole('heading',{name:'Trainee Nominal Roll',exact:true}).waitFor();
   assert.equal(await page.getByRole('columnheader',{name:'Quota',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Download participant QR codes'}).count(),0);
+  // The CLTC preset disables the award catalogue but existing award cells must remain multiline.
+  const legacyAwardCell=page.locator('.sheet-grid td .grid-multiline').filter({hasText:'Service Award'}).first();
+  await legacyAwardCell.waitFor();
+  const legacyBounds=await legacyAwardCell.evaluate(el=>[...el.children].map(n=>n.getBoundingClientRect().toJSON()));
+  assert.equal(legacyBounds.length,2);
+  assert(legacyBounds[1].top>=legacyBounds[0].bottom,'Free-text award columns must occupy separate lines');
+
   await nav.getByRole('button',{name:'SITREP',exact:true}).click();
   await page.getByRole('heading',{name:'Attendance SITREP',exact:true}).waitFor();
   assert.equal(await page.getByRole('heading',{name:'Attendance by Check-in Group',exact:true}).count(),0);

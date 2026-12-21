@@ -267,3 +267,6 @@ Apply `migration_v0.15.sql` before deploying. This additive migration provides r
 
 ### v0.17 — SITREP card swapping
 In SITREP → Edit layout, drag a metric or team representative card onto another card in the same group. The destination highlights, then the two cards exchange positions on drop; cards in between stay unchanged. Corps panels swap using their drag handles. Save layout retains the changes per event. No database migration is required.
+
+### v0.17.1 — multiple awards on separate lines
+Award, promotion, team award and team representative cells now display each saved entry on its own line in both spreadsheet and classic list, including legacy/free-text award columns when the catalogue is disabled. Rows grow to fit the list; pipe, semicolon and newline delimiters are interpreted for display only. Import, export and stored values are unchanged.

@@ -350,3 +350,8 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 .corps-card[draggable=true],.team-reps article[draggable=true]{cursor:grab}
 .corps-grid [data-drag-source=true]{opacity:.55}
 .corps-grid [data-drop-target=true]{outline:2px solid #78a9f6;outline-offset:-2px;background:#26364c}
+
+/* v0.17.1: full-height list cells in both spreadsheet and classic tables. */
+.sheet-grid td.grid-list-cell{height:auto;white-space:normal;vertical-align:top}
+.grid-multiline,.sheet-grid td>span.grid-multiline{display:flex;flex-direction:column;align-items:stretch;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.45;min-width:0;gap:2px}
+.grid-multiline>span{display:block;white-space:normal;overflow-wrap:anywhere;min-width:0}

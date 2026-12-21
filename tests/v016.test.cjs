@@ -4,7 +4,7 @@ const {arrange,swapItems}=load('app/sitrep-layout.js'),{normaliseSettings}=load(
 const groups=[{name:'NPCC',metrics:[{name:'A'},{name:'B'},{name:'New'}],teams:[]},{name:'NCDCC',metrics:[],teams:[]}];
 const layout=normaliseSettings({awardsLayout:[{name:'NCDCC'},{name:'NPCC',metrics:['B','A']}]}).awardsLayout;
 assert.deepEqual(arrange(groups,layout).map(g=>g.name),['NCDCC','NPCC']);assert.deepEqual(arrange(groups,layout)[1].metrics.map(m=>m.name),['B','A','New']);const original=['A','B','C','D'];assert.deepEqual(swapItems(original,'A','D'),['D','B','C','A']);assert.deepEqual(swapItems(original,'D','A'),['D','B','C','A']);assert.deepEqual(swapItems(original,'B','B'),original);assert.deepEqual(swapItems(original,'A','missing'),original);assert.deepEqual(original,['A','B','C','D']);
-const {workspacePreset,validateWorkspaceConfig,moduleName}=load('app/workspace-config.js'),{organisationRosterFields}=load('app/organisation-model.js'),{rosterColumns,applyCell,guestColumns}=load('app/registry-columns.js'),{normaliseRSVP,guestRsvp}=load('app/attendance-model.js');
+const {workspacePreset,validateWorkspaceConfig,moduleName}=load('app/workspace-config.js'),{organisationRosterFields}=load('app/organisation-model.js'),{rosterColumns,applyCell,guestColumns,cellLines}=load('app/registry-columns.js'),{normaliseRSVP,guestRsvp}=load('app/attendance-model.js');
 const cfg=workspacePreset('custom');cfg.modules.push('Organisation Lists');cfg.organisationLists={groups:[{name:'St John',areaLabel:'District',unitLabel:'Corps',areas:[{name:'District 1',units:['Corps A']},{name:'District 2',units:['Corps B']}]}]};
 const event={workspace_config:validateWorkspaceConfig(cfg),roster_fields:organisationRosterFields(['RSVP']),fields:[],categories:['Guest']};
 assert.equal(moduleName('Organisation Lists',event),'District & Corps List');const cols=rosterColumns(event,[]),r={details:{UG:'St John','Area / Division':'District 1',RSVP:'Y'}};
@@ -12,3 +12,12 @@ const unit=cols.find(c=>c.label==='Corps'),rsvp=cols.find(c=>c.label==='RSVP');a
 assert.equal(normaliseRSVP('true'),'Yes');assert.equal(guestRsvp({}, {source:'walkin'}),'No');assert.equal(guestRsvp({}, {details:{RSVP:'N'}}),'No');
 const gc=guestColumns(event,['Guest'],[]);assert.equal(applyCell(gc.find(c=>c.key==='registry_rsvp'),{details:{}},'Y').registry_rsvp,'Yes');
 console.log('PASS: layout ordering, new-card fallback, RSVP normalisation, organisation hierarchy and guest columns');
+
+const legacy={...event,roster_fields:['Awards','Team Award(s)','Promotion','Name Note'],workspace_config:{...event.workspace_config,awardCatalog:{enabled:false,corps:[]}}};
+const awardRow={details:{Awards:'60th National Day Parade | 61st National Day Parade','Team Award(s)':'National Camp 2026; UACDC 2025',Promotion:'Major\nCaptain','Name Note':'Do not | split'}};
+const legacyCols=rosterColumns(legacy,[]);
+assert.equal(legacyCols.find(c=>c.label==='Awards').type,undefined);
+assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Awards'),awardRow),['60th National Day Parade','61st National Day Parade']);
+assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Team Award(s)'),awardRow),['National Camp 2026','UACDC 2025']);
+assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Promotion'),awardRow),['Major','Captain']);
+assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Name Note'),awardRow),[]);

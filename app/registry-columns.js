@@ -2,6 +2,8 @@ import {organisationOf,organisationField,organisationOptions,organisationLabel} 
 import {normaliseRSVP,guestRsvp} from './attendance-model';
 import {catalogOf,canonicalField,catalogValue,findCorps,splitList} from './awards-model';
 import {eventFeatures,qrToolsEnabled} from './workspace-config';
+// Presentation is independent of whether event catalogue validation is enabled.
+export const isAwardListField=label=>['Awards','Promotion','Team Awards','Team Award Representative'].includes(canonicalField(label))||/^(?:individualawards?|awards?promotions?|promotions?awards?|teamawardreps?)$/.test(String(label??'').toLowerCase().replace(/[^a-z0-9]/g,''));
 const value=(r,k)=>r[k]??'';
 const column=(key,label,extra={})=>({key,label,get:r=>value(r,key),set:(r,v)=>({...r,[key]:v}),...extra});
 const detail=(key,label,extra={})=>({key:'detail:'+key,label,get:r=>r.details?.[key]??'',set:(r,v)=>({...r,details:{...r.details,[key]:v}}),...extra});
@@ -11,7 +13,7 @@ export function rosterColumns(event,guests){
  if(qrToolsEnabled(event))cols.push(column('artwork_number','Artwork No.',{width:115}));
  for(const f of event.roster_fields||[]){
   const canonical=canonicalField(f),controlled=catalog.enabled&&['UG','Awards','Promotion','Team Awards','Team Award Representative'].includes(canonical);
-  const col=detail(f,f,{get:r=>catalog.enabled?catalogValue(r.details,canonical):r.details?.[f]??''});
+  const col=detail(f,f,{listDisplay:isAwardListField(f),get:r=>catalog.enabled?catalogValue(r.details,canonical):r.details?.[f]??''});
   if(canonical==='RSVP'){col.type='select';col.options=r=>[...new Set(['Yes','No',...(col.get(r)&&!['Yes','No'].includes(col.get(r))?[col.get(r)]:[])])].map(v=>({value:v,label:v}));col.normalise=normaliseRSVP;col.set=(r,v)=>({...r,details:{...Object.fromEntries(Object.entries(r.details||{}).filter(([k])=>canonicalField(k)!=='RSVP')),[f]:v}});col.get=r=>{const v=normaliseRSVP(catalogValue(r.details,canonical));return v==='Not recorded'?'':v};}
   if(controlled){
    col.type=canonical==='UG'?'select':'multi';col.required=canonical==='UG';
@@ -40,10 +42,11 @@ export function guestColumns(event,categories,trainees,showInviter=true,showSeat
   const get=r=>r.registry_org?.[f]??catalogValue(r.details,f),details=r=>({...r.details,...r.registry_org});
   cols.push(column('registry_org:'+f,f==='UG'?'UG':organisationLabel(org,f),{type:'select',get,options:r=>[...new Set([...organisationOptions(org,details(r),f),...(get(r)?[get(r)]:[])])].map(v=>({value:v,label:v})),set:(r,v)=>({...r,registry_org:{...r.registry_org,[f]:v}})}));
  }
- for(const f of event.fields||[]){if(f===rsvpField)continue;const key=f.id||f.label,isRSVP=canonicalField(f.label)==='RSVP'||canonicalField(f.column)==='RSVP',opts=(f.options||[]).map(v=>({value:v,label:v}));cols.push(detail(key,f.column||f.label,{get:r=>{const v=r.details?.[key]??r.details?.[f.legacyLabel||f.label]??'';return isRSVP&&v?normaliseRSVP(v):v},...(isRSVP?{normalise:normaliseRSVP}:{}),type:isRSVP?'select':f.type==='checkbox'?'multi':['select','radio'].includes(f.type)?'select':'text',required:!!f.required,options:()=>isRSVP?['Yes','No'].map(v=>({value:v,label:v})):opts}));}
+ for(const f of event.fields||[]){if(f===rsvpField)continue;const key=f.id||f.label,isRSVP=canonicalField(f.label)==='RSVP'||canonicalField(f.column)==='RSVP',opts=(f.options||[]).map(v=>({value:v,label:v}));cols.push(detail(key,f.column||f.label,{listDisplay:isAwardListField(f.label)||isAwardListField(f.column),get:r=>{const v=r.details?.[key]??r.details?.[f.legacyLabel||f.label]??'';return isRSVP&&v?normaliseRSVP(v):v},...(isRSVP?{normalise:normaliseRSVP}:{}),type:isRSVP?'select':f.type==='checkbox'?'multi':['select','radio'].includes(f.type)?'select':'text',required:!!f.required,options:()=>isRSVP?['Yes','No'].map(v=>({value:v,label:v})):opts}));}
  cols.push(readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'));return cols;
 }
 export const splitValues=v=>String(v??'').split(/[|;\n]/).map(x=>x.trim()).filter(Boolean);
+export const cellLines=(c,r)=>c.type==='multi'||c.listDisplay?splitValues(c.get(r)):[];
 export function displayCell(c,r){const v=c.get(r);if(c.type==='select')return c.options(r).find(x=>x.value===v)?.label??String(v??'');return String(v??'');}
 export function applyCell(c,r,value){
  if(c.readonly)return r;
