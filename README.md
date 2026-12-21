@@ -276,3 +276,7 @@ Award, promotion, team award and team representative cells now display each save
 - Awardee guest registries open in Simplified mode: Full Name, Contact Number, RSVP and Awardee, plus attendance and any explicitly required configuration fields. Show additional fields restores the full registry; existing values and category assignments are retained.
 - The existing public guest registration link uses the selected awardee's nominal-roll ID, enforces invitation quotas and captures guest contact details. Awardee RSVP itself remains separately editable in the nominal roll; public selection of a name is not proof of identity.
 - Guest-only desks display the linked awardee's name, UG, designation, area/division and unit from the current nominal roll, including when the awardee is assigned to another counter. No new database migration is required.
+
+### v0.19 — Empty spreadsheet data cells
+- Empty cells in every shared spreadsheet registry are highlighted with `#ee6b6e`. Whitespace-only and empty multi-value fields count as blank; zero and false do not. The highlight updates as values are edited or pasted and does not cover row selectors or headers.
+- No database migration or environment variable changes.

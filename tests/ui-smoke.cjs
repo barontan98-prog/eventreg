@@ -19,7 +19,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign in to EventReg'}).waitFor();
-  await page.getByText('v0.18',{exact:true}).waitFor();
+  await page.getByText('v0.19',{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
@@ -36,7 +36,7 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.18',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.19',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'School leaders',exact:true}).click();
   await page.getByRole('heading',{name:'School leaders Nominal Roll'}).waitFor();
   assert.equal(await page.getByRole('button',{name:'Delete All'}).count(),0);
@@ -68,9 +68,15 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   const size=await grid.locator('.grid-rowno input').evaluateAll(els=>els.map(e=>[getComputedStyle(e).width,getComputedStyle(e).height]));assert.deepEqual(size[0],size[1]);
   assert.equal(await grid.locator('tbody td').first().evaluate(e=>getComputedStyle(e).borderRightWidth),'0px');
   await page.getByLabel('Rows to insert').fill('2');await page.getByRole('button',{name:'Insert rows',exact:true}).click();
-  await grid.locator('[data-r="1"][data-c="0"]').click();
+  const blankName=grid.locator('[data-r="1"][data-c="0"]');
+  assert.equal(await blankName.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(238, 107, 110)');
+  await blankName.click();
+  assert.equal(await blankName.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(238, 107, 110)');
+  assert.equal(await blankName.evaluate(e=>getComputedStyle(e).outlineWidth),'2px');
   await grid.evaluate(el=>{const data=new DataTransfer();data.setData('text/plain','New NPCC\t002\tNPCC\nNew NCDCC\t003\tNCDCC');el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));});
   await grid.getByText('New NPCC',{exact:true}).waitFor();await grid.getByText('New NCDCC',{exact:true}).waitFor();
+  assert.equal(await blankName.evaluate(e=>e.classList.contains('grid-empty-cell')),false);
+  assert(await grid.locator('td.grid-empty-cell').count()>0);
   await page.getByRole('button',{name:'Save changes (2)',exact:true}).click();
   await page.getByText('2 row(s) saved.',{exact:true}).waitFor();
   await grid.locator('[data-r="0"][data-c="0"]').dblclick();await grid.getByLabel('Name',{exact:true}).fill('Updated awardee');await grid.getByLabel('Name',{exact:true}).press('Enter');
@@ -122,6 +128,11 @@ const profile={id:'mock-coordinator',name:'Sample Coordinator',role:'coordinator
   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Guests',exact:true}).click();
   await page.getByRole('heading',{name:'Guest Registry',exact:true}).waitFor();
   await page.getByText('Sample Guest',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'Spreadsheet',exact:true}).click();
+  await page.locator('.sheet-grid td.grid-empty-cell').first().waitFor();
+  assert.equal(await page.locator('.sheet-grid td.grid-empty-cell').first().evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(238, 107, 110)');
+  assert.equal(await page.locator('.sheet-grid td').filter({hasText:'Sample Guest'}).first().evaluate(e=>e.classList.contains('grid-empty-cell')),false);
+  await page.getByRole('button',{name:'Classic list',exact:true}).click();
   await page.getByRole('button',{name:'+ Add guest'}).click();
   await page.getByLabel('Full name').waitFor();
   await page.getByLabel('Contact Number',{exact:true}).waitFor();

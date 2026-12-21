@@ -21,3 +21,10 @@ assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Awards'),awardRow),['60
 assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Team Award(s)'),awardRow),['National Camp 2026','UACDC 2025']);
 assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Promotion'),awardRow),['Major','Captain']);
 assert.deepEqual(cellLines(legacyCols.find(c=>c.label==='Name Note'),awardRow),[]);
+
+const {isEmptyCell}=load('app/registry-columns.js');
+for(const value of [null,undefined,'','  \n '])assert.equal(isEmptyCell({get:()=>value},{}),true);
+for(const value of [0,false,'No','0','Award'])assert.equal(isEmptyCell({get:()=>value},{}),false);
+assert.equal(isEmptyCell({type:'multi',get:()=>' | ; '},{}),true);
+assert.equal(isEmptyCell({listDisplay:true,get:()=>'Award | '},{}),false);
+console.log('PASS: v0.19 missing cell classification');

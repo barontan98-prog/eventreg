@@ -49,6 +49,7 @@ export function guestColumns(event,categories,trainees,showInviter=true,showSeat
 }
 export const splitValues=v=>String(v??'').split(/[|;\n]/).map(x=>x.trim()).filter(Boolean);
 export const cellLines=(c,r)=>c.type==='multi'||c.listDisplay?splitValues(c.get(r)):[];
+export const isEmptyCell=(c,r)=>c.type==='multi'||c.listDisplay?splitValues(c.get(r)).length===0:String(c.get(r)??'').trim()==='';
 export function displayCell(c,r){const v=c.get(r);if(c.type==='select')return c.options(r).find(x=>x.value===v)?.label??String(v??'');return String(v??'');}
 export function applyCell(c,r,value){
  if(c.readonly)return r;

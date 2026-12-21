@@ -334,7 +334,7 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 .grid-scroller{border:0;border-radius:0;background:transparent}
 .sheet-grid th,.sheet-grid td{border:0}
 .sheet-grid td{background:transparent;vertical-align:middle}
-.sheet-grid tbody tr:nth-child(even) td:not(.grid-selected):not(.grid-readonly):not(.grid-rowno){background:#19191e}
+.sheet-grid tbody tr:nth-child(even) td:not(.grid-selected):not(.grid-readonly):not(.grid-rowno):not(.grid-empty-cell){background:#19191e}
 .sheet-grid .grid-rowno>input[type=checkbox]{width:13px!important;height:13px!important;min-width:13px!important;padding:0!important;margin:0 3px 0 0!important;border-radius:2px;vertical-align:middle}
 .sheet-grid td>span.grid-multiline{white-space:normal;overflow-wrap:anywhere;line-height:1.45;padding:7px 8px}
 .grid-multiline>span{display:block}
@@ -355,3 +355,7 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 .sheet-grid td.grid-list-cell{height:auto;white-space:normal;vertical-align:top}
 .grid-multiline,.sheet-grid td>span.grid-multiline{display:flex;flex-direction:column;align-items:stretch;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere;line-height:1.45;min-width:0;gap:2px}
 .grid-multiline>span{display:block;white-space:normal;overflow-wrap:anywhere;min-width:0}
+
+/* v0.19: flag missing data without hiding the selection and focus outlines. */
+.sheet-grid tbody td.grid-empty-cell{background:#ee6b6e}
+.sheet-grid tbody td.grid-empty-cell.grid-selected{background:#ee6b6e;box-shadow:inset 0 0 0 1px #78a9f6}
