@@ -410,3 +410,10 @@ textarea.report-preview-editor{width:100%;min-height:240px;resize:vertical;white
 .counter-guest-total{display:grid;grid-template-columns:auto auto;align-items:center;gap:4px 12px;min-width:180px}.counter-guest-total span{font-size:13px;font-weight:600}.counter-guest-total strong{font-size:21px;line-height:1.15;text-align:right}
 .grid-tools{align-items:flex-end;gap:8px}.grid-tools>button,.grid-tools>input,.grid-tools>select,.grid-tools>label>input{height:36px;box-sizing:border-box;margin:0}.grid-tools>label{margin:0;display:flex;flex-direction:column;gap:4px}.grid-tools>label>input{width:78px}.grid-tools>input,.grid-tools>select{min-width:150px}.grid-topbar{align-items:center}.grid-topbar .toolbar{align-items:center}
 .sheet-grid td.grid-attendance-present,.sheet-grid tbody tr:nth-child(even) td.grid-attendance-present,.attendance-present{background:#184c34!important;color:#b7f7cc!important;font-weight:600}.grid-reset-attendance{margin-left:8px;padding:3px 8px!important;font-size:11px;min-height:24px!important;white-space:nowrap}.sheet-grid td.grid-attendance-present{white-space:normal}
+
+/* v0.26 — matching nominal roll and live attendance totals */
+.nominal-roll-metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.attendance-metric-scroll{overflow-x:auto;max-width:100%}
+.sitrep-metric-rows{display:grid;align-items:stretch;grid-auto-rows:1fr;gap:12px}
+.sitrep-metric-rows>section{margin:0;min-width:0;overflow-wrap:anywhere}
+@media(max-width:720px){.nominal-roll-metrics{gap:7px}.nominal-roll-metrics>section{padding:10px 8px;font-size:11px;overflow-wrap:anywhere}.nominal-roll-metrics strong{font-size:24px}.sitrep-metric-rows{gap:8px}}
