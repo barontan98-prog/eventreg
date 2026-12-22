@@ -16,11 +16,12 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   const exceptions=[];page.on('pageerror', e=>exceptions.push(e.message));
   await page.route('**/api/eventreg',async route=>{
    const b=route.request().postDataJSON();if(b.action==='accountAssignments')return route.fulfill({json:{counters:[],ushers:[],zones:[]},status:200});if(b.action==='accountUsers')return route.fulfill({json:{users:profile.role==='super_admin'?[scopedUser]:[],roles:[],defaults:{}},status:200});if(b.action==='accountCoordinatorEvents'){assert.equal(b.id,scopedUser.id);assert.deepEqual(b.event_ids,['sample-event','second-event']);scopedUser.event_ids=b.event_ids;return route.fulfill({json:{ok:true},status:200})}if(b.action==='accountCreate'){assert.equal(b.username,'sample.user');assert.equal(b.name,'Sample New User');assert.equal(b.email,undefined);assert.equal(b.password,'Temporary-password-123');return route.fulfill({json:{ok:true},status:200})}if(b.action==='importTrainees'){assert.equal(b.rows.length,2);assert.equal(b.rows[0].details.UG,'NPCC');assert.equal(b.rows[1].details.UG,'NCDCC');return route.fulfill({json:[],status:200})}if(b.action==='saveTrainee'&&b.expected_revision!==undefined){assert.equal(b.expected_revision,0);return route.fulfill({json:{error:'Registry conflict: participant changed or was deleted. Refresh and review.'},status:400})}if(b.action==='previewImport'){assert.equal(b.kind,'trainees');return route.fulfill({json:{issues:b.rows.map(()=> 'Valid')},status:200})}if(b.action==='deskMark'){trainees[0].arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',trainee:trainees[0]},status:200})}if(b.action==='manual'){const guest=guests.find(g=>g.id===b.id);guest.arrived_at='2026-12-04T10:30:00Z';return route.fulfill({json:{status:'success',guest},status:200})}if(b.action==='sitrepSave'){event.sitrep_settings=b.settings;return route.fulfill({json:b.settings,status:200})}if(b.action==='workspaceSave'){const target=b.event===event2.id?event2:event;Object.assign(target,{workspace_config:b.config,inviter_label:b.inviterLabel,attendance_config:b.attendance,sitrep_settings:b.sitrep,qr_codes_enabled:b.config.features.qrCodes});return route.fulfill({json:target,status:200})}if(b.action==='attendanceConfigSave'){event.attendance_config=b.config;event.categories=[...new Set([...event.categories,...b.config.groups.flatMap(x=>x.categories)])];return route.fulfill({json:event,status:200})}const responses={counterList:{counters:[],logs:[]},accountStatus:{setupRequired:false},accountLogin:{profile,key:'mock',expires_at:Math.floor(Date.now()/1000)+3600},accountMe:profile,events:profile.role==='coordinator'?[event]:[event,event2],list:guests,trainees,publicEvent:event,inviters:trainees,inviterInfo:{remaining:3},deskSession:{event,trainees:event.attendance_config.participant.enabled?trainees:[],inviters:trainees,rows:guests.map(g=>({...g,inviter_info:{id:'t1',name:'Sample Awardee',category:'NPCC',designation:'HO',area:'3',unit:'Test School',arrived_at:trainees[0].arrived_at}})),expected:event.attendance_config.participant.enabled?3:2,arrived:1},deskResolve:{status:'verify',trainee:trainees[0]},accountLogout:{}};
+   if(b.action==='deskSession')await new Promise(resolve=>setTimeout(resolve,600));
    await route.fulfill({json:responses[b.action]??[],status:200});
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Staff sign in'}).waitFor();
-  await page.getByText('v0.22',{exact:true}).waitFor();
+  await page.getByText('v0.23',{exact:true}).waitFor();
   await page.locator('.entry-preview').waitFor();
   const intro=await page.locator('.entry-intro').boundingBox(),auth=await page.locator('.entry-auth').boundingBox();
   assert(intro.x+intro.width<=auth.x,'Desktop intro and login should be side-by-side');
@@ -48,7 +49,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.22',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.23',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'User Management',exact:true}).click();
   await page.getByRole('heading',{name:'User Management',exact:true,level:2}).waitFor();
   await page.getByRole('button',{name:'+ Add user',exact:true}).click();
@@ -131,6 +132,13 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await initialNav.getByRole('button',{name:'SITREP',exact:true}).click();
   await page.getByRole('heading',{name:'Awards & Promotions SITREP'}).waitFor();
+  await page.getByRole('button',{name:'Edit report preview',exact:true}).click();
+  const reportEditor=page.getByRole('textbox',{name:'Edit report preview'});
+  await reportEditor.fill('Reordered report\nSecond line');
+  const [editedReport]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Export text',exact:true}).click()]);
+  assert.equal(require('fs').readFileSync(await editedReport.path(),'utf8'),'Reordered report\nSecond line');
+  await page.getByRole('button',{name:'Reset to live report',exact:true}).click();
+  assert.equal(await reportEditor.count(),0);
   await page.getByText('No representative',{exact:true}).waitFor();
   await page.getByRole('button',{name:'Edit layout',exact:true}).click();
   const cards=page.locator('.corps-panel').first().locator('.corps-card');
@@ -183,7 +191,9 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   await page.setViewportSize({width:390,height:844});
   await page.getByRole('button',{name:'Menu'}).click();
   await page.getByRole('navigation',{name:'Workspace'}).getByRole('button',{name:'Registration Check In',exact:true}).click();
+  assert.equal(await page.getByRole('heading',{name:'TRAINEE CHECK-IN'}).count(),0);
   await page.getByRole('heading',{name:'Attendance Control Centre'}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'TRAINEE CHECK-IN'}).count(),0);
   await page.getByLabel('Search by awardee name').fill('Sample');
   await page.getByRole('button',{name:'Sample Awardee'}).click();
   await page.getByRole('heading',{name:'Invited guests'}).waitFor();
@@ -285,3 +295,4 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   console.log('PASS: sign-in, overview counts, guest registry/edit form, mobile menu/attendance, and mobile public registration.');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exit(1)});
+

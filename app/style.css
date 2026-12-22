@@ -400,3 +400,6 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 .entry-preview>div>.entry-preview-next{justify-content:center;background:#cccdd4;color:#101013;margin-top:12px}
 @media(max-width:960px){.entry-welcome{grid-template-columns:minmax(0,1fr) 280px;gap:4vw}.entry-preview{left:-12%;top:35%}}
 @media(max-width:710px){.eventreg-entry .entry-header{padding:0 16px;min-height:56px;gap:6px}.entry-header>b{font-size:16px;gap:6px}.entry-header-status{font-size:11px;gap:8px}.entry-version{font-size:11px}.entry-welcome{display:block;width:88%;margin:38px auto 0}.entry-intro h1{font-size:clamp(36px,10vw,54px)}.entry-intro p{font-size:16px}.entry-auth{margin-top:32px}.entry-form{gap:12px}.entry-form input{font-size:16px}.entry-illustration{height:255px}.entry-preview{left:-25%;top:50%;transform-origin:0 0;transform:scale(.62) rotate(-10deg)}}
+
+
+textarea.report-preview-editor{width:100%;min-height:240px;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.5;color:inherit;background:var(--panel,#151518);}

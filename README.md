@@ -291,3 +291,8 @@ Award, promotion, team award and team representative cells now display each save
 
 ### v0.22 — Ceremony-style staff login
 - Uses the same full-width dark entry layout as the owner’s Stage Management system, with an EventReg-specific heading, username/password form and a tilted illustrative registration workspace. The mobile layout stacks the intro and login. The example preview contains only fictional data. Existing account and event authorization, password handling and public guest registration are unchanged. No database migration required.
+
+
+### v0.23 — Counter ordering, check-in loading, editable report preview
+- Registration counters sort by name using natural numeric order. Check-in waits for the actual event configuration instead of displaying a default participant type.
+- Super Admin, Event Coordinator and Registration IC can edit and rearrange an attendance/registration report snapshot, then copy or export it as text. Reset restores live report text; edits are not shared or saved to attendance data. Structured Excel exports remain based on live data. No migration required.
