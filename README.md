@@ -320,3 +320,8 @@ Award, promotion, team award and team representative cells now display each save
 - Edit reports using a reorderable line list rather than raw template syntax. Drag or use arrows, change wording and headings, search and add live fields singly or in batches, split group/award summaries into separate lines, and undo/redo edits. Existing shared saved formats remain compatible; live counters are resolved at view/copy/export time.
 - Retire and delete only disabled managed generic logins where the named Registration IC counter has an enabled, unexpired, individually assigned IC user. The actual staff account is retained. Assignment through User Management or the counter page triggers cleanup.
 - No schema change. For existing disabled retired accounts, a tightly scoped one-time cleanup may delete the Auth identity and cascading profile only after confirming a valid named replacement.
+
+### v0.29 — Four-row attendance SITREP
+- Attendance SITREP now aligns Present, Expected, Outstanding and Percentage across all enabled check-in groups. Percentages use actual present / expected figures (one decimal place); groups with zero expected attendees display an em dash.
+- Removes the redundant Attendance by Check-in Group table from admin and scoped staff SITREP views; registration category tables and the Event Overview remain unchanged.
+- The default live report and summary export include the new metrics, while existing saved custom report format keys remain compatible. No database migration.

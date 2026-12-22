@@ -1,11 +1,12 @@
-import {attendanceMetricRows} from './attendance-metrics';
+import {attendanceMetricRows,attendancePercent} from './attendance-metrics';
+export {attendancePercent} from './attendance-metrics';
 import {normaliseReportFormats,renderReportFormat,fieldToken,metricKey} from './report-format';
 import {sortCounters} from './counter-order';
 import {normaliseLayout,arrange} from './sitrep-layout';
 import {attendanceConfig,guestGroup,activeGuest} from './attendance-config';
 import {awardDashboard,catalogOf} from './awards-model';
 import {rosterAttendance} from './attendance-model';
-export const sitrepToggles={overall:'Overall totals',groupTotals:'Attendance groups',category:'Optional check-in group breakdown',outstanding:'Outstanding attendees / allocations',registration:'Registration SITREP',awards:'Awards breakdown',promotion:'Promotion breakdown'};
+export const sitrepToggles={overall:'Overall totals',groupTotals:'Attendance groups',category:'Optional registration category breakdown',outstanding:'Outstanding attendees / allocations',registration:'Registration SITREP',awards:'Awards breakdown',promotion:'Promotion breakdown'};
 export const defaults={heading:'',preparedBy:'',event:true,timestamp:true,overall:true,percentage:true,category:false,counter:true,outstanding:false,prepared:true,registration:true,groupTotals:true,awards:false,promotion:false};
 export function normaliseSettings(v={}){const out={...defaults};for(const k of Object.keys(defaults)){if(typeof defaults[k]==='boolean'&&typeof v?.[k]==='boolean')out[k]=v[k];else if(typeof defaults[k]==='string'&&typeof v?.[k]==='string')out[k]=v[k].trim().slice(0,160)}return {...out,awardsLayout:normaliseLayout(v?.awardsLayout),reportFormats:normaliseReportFormats(v?.reportFormats)}}
 export function reportData(event,rows,trainees,counters,registration){const config=attendanceConfig(event),cfg=normaliseSettings(event.sitrep_settings),activeT=config.participant.enabled?trainees:[];if(!registration)rows=rows.filter(g=>activeGuest(config,g.category));const pending=rows.filter(g=>!g.arrived_at),arrived=rows.length-pending.length;let categories=[...new Set([...(event.categories||[]).filter(c=>registration||activeGuest(config,c)),...rows.map(g=>g.category)])].map(name=>{const list=rows.filter(g=>g.category===name);return {name,expected:list.length,arrived:list.filter(g=>g.arrived_at).length,outstanding:list.filter(g=>!g.arrived_at).length}});const presentT=activeT.filter(t=>t.arrived_at).length,totalPresent=arrived+presentT,totalExpected=rows.length+activeT.length;const groupMetrics=config.groups.filter(g=>g.enabled!==false).map(g=>[g.label+' present',rows.filter(r=>r.arrived_at&&guestGroup(config,r.category)?.id===g.id).length]);if(!registration){const stats=(name,list)=>({name,expected:list.length,arrived:list.filter(x=>x.arrived_at).length,outstanding:list.filter(x=>!x.arrived_at).length});categories=[...(config.participant.enabled?[stats(config.participant.label,activeT)]:[]),...config.groups.filter(g=>g.enabled!==false).map(g=>stats(g.label,rows.filter(r=>guestGroup(config,r.category)?.id===g.id)))];}const breakdown=(field,title)=>[...new Set(activeT.map(t=>rosterAttendance(t,event)[field]||'Not recorded'))].map(name=>{const list=activeT.filter(t=>(rosterAttendance(t,event)[field]||'Not recorded')===name),arrived=list.filter(t=>t.arrived_at).length;return {name:title+' — '+name,expected:list.length,arrived,outstanding:list.length-arrived}});const corpsReports=!registration&&(cfg.awards||cfg.promotion)?awardDashboard(event,activeT,rows,cfg,trainees):[];const awardRows=registration||catalogOf(event).enabled?[]:[...(cfg.awards?breakdown('awards','Awards'):[]),...(cfg.promotion?breakdown('promotion','Promotion'):[])];const byCounter=sortCounters(counters).map(c=>({name:c.name+(c.archived?' (archived)':''),count:rows.filter(g=>g.arrived_at&&g.counter_id===c.id).length+activeT.filter(t=>t.arrived_at&&t.counter_id===c.id).length}));const other=totalPresent-byCounter.reduce((n,c)=>n+c.count,0);if(other>0)byCounter.push({name:'Unassigned / legacy',count:other});const roster=trainees.map(t=>{const count=rows.filter(g=>g.trainee_id===t.id).length,quota=t.quota??event.quota??0;return {name:t.name,count,quota,remaining:Math.max(0,quota-count),status:count>=quota?'Completed':count?'Partial':'Outstanding'}});const quota=roster.reduce((n,t)=>n+t.quota,0),linked=roster.reduce((n,t)=>n+t.count,0);const percent=(n,d)=>d?(n/d*100).toFixed(1)+'%':'0.0%';return {attendanceMetricRows:registration?null:attendanceMetricRows(categories,totalPresent,totalExpected,cfg.groupTotals),rawCorpsReports:corpsReports,corpsReports:arrange(corpsReports,cfg.awardsLayout),awardRows,categories,byCounter,pending:registration?pending:[...pending,...activeT.filter(t=>!t.arrived_at).map(t=>({...t,category:config.participant.label,inviter_name:''}))],roster,percent:registration?percent(linked,quota):percent(totalPresent,totalExpected),metrics:registration?[[`Total ${event.inviter_label||'Trainee'}s`,roster.length],['Allocated places',quota],['Registered linked guests',linked],['Remaining allocation',roster.reduce((n,t)=>n+t.remaining,0)],...['Completed','Partial','Outstanding'].map(s=>[s,roster.filter(t=>t.status===s).length]),['Unlinked guests',rows.filter(g=>!g.trainee_id).length]]:[['Total present',totalPresent],...(cfg.groupTotals&&config.participant.enabled?[[config.participant.label+' present',presentT]]:[]),...(cfg.groupTotals?groupMetrics:[]),['Expected attendees',totalExpected],['Outstanding',totalExpected-totalPresent]],numerator:registration?linked:totalPresent,denominator:registration?quota:totalExpected}}
@@ -17,12 +18,31 @@ export function reportPresentation(event,data,settings,registration,now=new Date
  out.push('*'+heading+'*');
  if(s.event)out.push(add('event','Event name',event.name));
  if(s.timestamp)out.push('As of '+add('timestamp','Current date and time',sgTime(now)));
- if(s.overall){out.push('');for(const [label,value] of data.metrics)out.push(label+': '+add(metricKey(label),label,value));if(!registration)for(const [label,value] of data.attendanceMetricRows?.[1]?.slice(1)||[])out.push(label+': '+add(metricKey(label),label,value));}
+ if(s.overall){
+  out.push('');
+  if(registration||!data.attendanceMetricRows){for(const [label,value] of data.metrics)out.push(label+': '+add(metricKey(label),label,value));}
+  else {
+   // Maintain all previously saved live field keys while presenting the new four-row structure.
+   const legacy=new Map(data.metrics.map(([label,value])=>[label,label]));
+   for(const [label,value] of data.metrics)add(metricKey(label),label,value);
+   for(const [i,row] of data.attendanceMetricRows.entries()){
+    for(const [j,[label,value]] of row.entries()){
+     const old=i===0?(j===0?'Total present':data.metrics[j]?.[0]):i===1&&j===0?'Expected attendees':i===2&&j===0?'Outstanding':label;
+     const key=metricKey(old||label);
+     if(!legacy.has(old))add(key,label,value);
+     else {const field=fields.find(f=>f.key===key);if(field)field.label=label;}
+     out.push(label+': '+fieldToken(key));
+    }
+    if(i<data.attendanceMetricRows.length-1)out.push('');
+   }
+  }
+ }
  if(registration&&s.percentage)out.push('Registration progress: '+add('progress','Registration progress',data.percent));
  if(s.category){
   const title=registration?'*Registration by Category*':'*Attendance by Check-in Group*';
   const list=data.categories.map(c=>registration?`${c.name}: ${c.expected} registered`:`${c.name}: ${c.arrived}/${c.expected} (${c.outstanding} outstanding) · ${attendancePercent(c.arrived,c.expected)}`);
-  out.push('',title,add('categories','Check-in group / category breakdown',list.join('\n')));
+  const categoryToken=add('categories','Check-in group / category breakdown',list.join('\n'));
+  if(registration)out.push('',title,categoryToken);
   for(const c of data.categories){const key=encodeURIComponent(c.name);add('category:'+key+':expected',c.name+' — expected / registered',c.expected);if(!registration){add('category:'+key+':present',c.name+' — present',c.arrived);add('category:'+key+':outstanding',c.name+' — outstanding',c.outstanding);add('category:'+key+':percentage',c.name+' — attendance percentage',attendancePercent(c.arrived,c.expected));}}
   expansions.categories=data.categories.map(c=>{const k='category:'+encodeURIComponent(c.name),f=x=>fieldToken(k+':'+x);return registration?c.name+': '+f('expected')+' registered':c.name+': '+f('present')+'/'+f('expected')+' ('+f('outstanding')+' outstanding) · '+f('percentage')});
 
@@ -47,4 +67,3 @@ export function reportPresentation(event,data,settings,registration,now=new Date
 }
 export function reportText(...args){return reportPresentation(...args).text}
 
-export const attendancePercent=(arrived,expected)=>expected>0?(arrived/expected*100).toFixed(1)+'%':'—';
