@@ -26,5 +26,5 @@ export function actionPermission(a,b={}){
 export function eventAccess(p,event,now=Date.now()){return !!p?.active&&(!p.expires_at||Date.parse(p.expires_at)>now)&&(isSuperAdmin(p)||(p.role==='coordinator'?Array.isArray(p.event_ids)&&p.event_ids.includes(event):!!p.event_id&&p.event_id===event));}
 
 
-// Editing a local report snapshot never grants database write permissions.
+// Shared report formats may be changed only by these event-authorised roles.
 export const canEditReportPreview=p=>['super_admin','coordinator','registration_ic'].includes(p?.role);

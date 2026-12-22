@@ -172,8 +172,29 @@ await check('v0.14.1 configurable category and group setup, QR disabled and work
  const data=report.reportData(saved.body,tables.guests,[],[],false);assert(data.categories.some(x=>x.name==='Area Commandants'));assert(!data.categories.some(x=>x.name==='VIP'));
  assert.equal(JSON.stringify(tables.events[1]),other);assert.equal(JSON.stringify(tables.guests),before);tables.events[0]=prior;
 });
+await check('shared formats are event scoped, role restricted, live and preserved across settings edits',async()=>{
+ const prior=structuredClone(tables.events[0]),other=JSON.stringify(tables.events[1]),guestSnapshot=JSON.stringify(tables.guests);
+ try{
+  const format='Present: {{metric:Total%20present}}\nEvent: {{event}}';
+  const payload={type:'Attendance',format,previous:null};
+  for(const role of ['observer','registration','usher','legacy-admin'])assert([401,403].includes((await invoke('sitrepFormatSave',role,payload)).status));
+  assert.equal((await invoke('sitrepFormatSave','registration_ic',{...payload,event:B})).status,403);
+  assert.equal((await invoke('sitrepFormatSave','coordinator',{...payload,event:B})).status,403);
+  assert.equal((await invoke('sitrepFormatSave','registration_ic',payload)).status,200);
+  const view=await invoke('staffSummary','observer');assert.equal(view.body.sitreps.Attendance.report.savedFormat,format);assert.match(view.body.sitreps.Attendance.report.text,/Present: 1/);
+  assert.equal((await invoke('sitrepFormatSave','super_admin',payload)).status,409);
+  assert.equal((await invoke('sitrepSave','super_admin',{settings:{overall:true,reportFormats:{Attendance:'bad'}}})).status,200);
+  assert.equal(tables.events[0].sitrep_settings.reportFormats.Attendance,format);
+  assert.equal((await invoke('sitrepFormatSave','coordinator',{type:'Registration',format:'{{event}}',previous:null})).status,200);
+  assert.equal((await invoke('sitrepFormatSave','super_admin',{type:'Attendance',format:null,previous:format})).status,200);
+  assert.equal(tables.events[0].sitrep_settings.reportFormats.Attendance,undefined);
+  assert.equal(tables.events[0].sitrep_settings.reportFormats.Registration,'{{event}}');
+  assert.equal(JSON.stringify(tables.events[1]),other);assert.equal(JSON.stringify(tables.guests),guestSnapshot);
+ }finally{tables.events[0]=prior;}
+});
 await check('usher endpoints disabled for all identities',async()=>{for(const role of ['usher','super_admin','usher-link'])for(const action of ['usherSession','usherLookup','usherSearch','usherMark','usherList'])assert.equal((await invoke(action,role,{usher_id:U1})).status,403)});
 await check('disabled, revoked and first-login accounts denied',async()=>{assert.equal((await invoke('events','disabled')).status,401);assert.equal((await invoke('events','revoked')).status,401);assert.equal((await invoke('events','temp')).status,403)});
 await check('old shared secrets cannot access administrative APIs',async()=>{assert.equal((await invoke('login','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-admin')).status,401);assert.equal((await invoke('events','legacy-counter')).status,401)});
 await check('nonsuper_admin cannot manage users or roles',async()=>{assert.equal((await invoke('accountUsers','registration_ic')).status,403);assert.equal((await invoke('accountRoleSave','observer',{name:'Admin'})).status,403)});
 console.log(n+' mocked API scenario tests passed');})().catch(e=>{console.error(e);process.exit(1)});
+

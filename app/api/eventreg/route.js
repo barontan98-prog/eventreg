@@ -1,9 +1,10 @@
+import {validateReportFormat} from '../../report-format';
 import {normaliseRSVP,inviterSummary} from '../../attendance-model';
 import {organisationRosterFields} from '../../organisation-model';
 import {accountActor,accountAction} from './accounts';
-import {can,eventAccess,actionPermission,isEventManager,isSuperAdmin} from '../../access-model';
+import {can,eventAccess,actionPermission,isEventManager,isSuperAdmin,canEditReportPreview} from '../../access-model';
 import {validateLayout} from '../../seating-model';
-import {normaliseSettings,reportData,reportText} from '../../sitrep-model';
+import {normaliseSettings,reportData,reportPresentation} from '../../sitrep-model';
 import {catalogOf,awardRosterFields,validateAwardDetails,catalogValue,canonicalField,findCorps} from '../../awards-model';
 import {workspacePreset,validateWorkspaceConfig,workspaceConfig,qrToolsEnabled} from '../../workspace-config';
 import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,activeGuest,participantFields,participantToken,isAwardeeEvent,requiredVerificationFields} from '../../attendance-config';
@@ -30,7 +31,7 @@ async function handle(req,audit){try{
  if(accountKey&&!actor)return fail('Session expired or access revoked. Sign in again.',401);
  admin=isEventManager(actor)&&!actor.must_change_password;staff=!!actor&&!actor.must_change_password;
  audit.actor=actor;audit.db=db;audit.action=a;audit.event=uuid.test(b.event||'')?b.event:null;audit.target=b.id||b.guest?.id||b.record?.id||b.counter_id||b.usher_id||null;
- audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountCoordinatorEvents','accountLinks','create','deleteEvent','deleteRecords','settings','workspaceSave','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','ticketSave','artUpload'].includes(a);
+ audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountCoordinatorEvents','accountLinks','create','deleteEvent','deleteRecords','settings','workspaceSave','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','sitrepFormatSave','ticketSave','artUpload'].includes(a);
  if(typeof a==='string'&&a.startsWith('account'))return await accountAction(db,a,b,key,actor,equal(key,process.env.EVENTREG_ADMIN_SECRET));
  if(actor?.must_change_password)return fail('Change your temporary password first',403);
  if(typeof a==='string'&&a.startsWith('usher'))return fail('Usher module temporarily unavailable',403);
@@ -53,7 +54,7 @@ async function handle(req,audit){try{
   if(b.attendance!==undefined){
    patch.inviter_label=title;patch.attendance_config=validateAttendanceConfig({...b.attendance,participant:{...b.attendance.participant,label:title}});
    patch.categories=[...new Set([...(e.categories||[]),...patch.attendance_config.groups.flatMap(g=>g.categories)])];if(patch.categories.length>40)throw Error('Maximum of 40 event categories');
-   patch.sitrep_settings=normaliseSettings(b.sitrep);
+   patch.sitrep_settings=normaliseSettings({...b.sitrep,reportFormats:e.sitrep_settings?.reportFormats});
    const selected=patch.attendance_config.participant.verifyFields;
    const fields=participantFields.filter(([id])=>selected.includes(id)||id==='awards'&&patch.sitrep_settings.awards||id==='promotion'&&patch.sitrep_settings.promotion).map(([id, label])=>({category:'UG',designation:'Designation',area:'Area / Division',unit:'Unit',team:'Team Award Representative'})[id]||label);
    patch.roster_fields=[...new Set([...(e.roster_fields||[]),...fields])];if(patch.roster_fields.length>30)throw Error('Maximum of 30 nominal roll fields');
@@ -147,14 +148,23 @@ async function handle(req,audit){try{
   if(r.guest){const t=r.guest.trainee_id?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',r.guest.trainee_id).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
  }
  if(!staff)return fail('Not authorised',401);
+ if(a==='sitrepFormatSave'){
+  if(!canEditReportPreview(actor)||!can(actor,'SITREP'))return fail('Report format editing permission required',403);
+  const format=validateReportFormat(b.type,b.format),settings=normaliseSettings(e.sitrep_settings);
+  const previous=settings.reportFormats[b.type]??null;
+  if(b.previous!==previous)return fail('Another user changed this report format. Cancel and reopen the editor to load the latest format.',409);
+  if(format===null)delete settings.reportFormats[b.type];else settings.reportFormats[b.type]=format;
+  const saved=ok(await db.from('events').update({sitrep_settings:settings}).eq('id',e.id).select('sitrep_settings').single());
+  return Response.json(saved.sitrep_settings);
+ }
  if(a==='staffSummary'){
   if(!['Overview','SITREP','Registration Counters','Seating Management','Reports'].some(m=>can(actor,m)))return fail('Not authorised',403);
   const overview=can(actor,'Overview')||can(actor,'SITREP')||can(actor,'Reports'),counterView=can(actor,'Registration Counters'),seatingView=can(actor,'Seating Management');
-  const gs=await all(db,'guests',e.id),ts=overview?await all(db,'trainees',e.id):[],cs=counterView||can(actor,'SITREP')?await all(db,'registration_counters',e.id):[];
+  const gs=await all(db,'guests',e.id),ts=overview?await all(db,'trainees',e.id):[],cs=counterView||can(actor,'SITREP')||admin?await all(db,'registration_counters',e.id):[];
   const r={};if(overview){r.expected=gs.filter(g=>activeGuest(config,g.category)).length;r.arrived=gs.filter(g=>g.arrived_at&&activeGuest(config,g.category)).length;r.trainees=ts.length;r.traineeArrived=config.participant.enabled?ts.filter(t=>t.arrived_at).length:0;r.quota=ts.reduce((n,t)=>n+(t.quota??e.quota),0);r.registered=gs.filter(g=>g.trainee_id).length;r.categories=normaliseSettings(e.sitrep_settings).category?reportData(e,gs,ts,[],false).categories:[];}
   if(counterView)r.counters=cs.filter(c=>!c.archived).map(c=>({id:c.id,name:c.name,personnel:c.personnel,status:c.status,last_seen:c.last_seen,count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id&&activeGuest(config,g.category)).length}));
   if(seatingView||can(actor,'SITREP')){r.allocated=gs.filter(g=>g.seating_target).length;r.seated=gs.filter(g=>g.seated_at&&g.arrived_at).length;r.zones=(e.seating_layout?.targets||[]).filter(t=>t.type==='zone').map(t=>({name:t.label,capacity:t.capacity,allocated:gs.filter(g=>g.seating_target===t.id).length,seated:gs.filter(g=>g.seating_target===t.id&&g.seated_at&&g.arrived_at).length}));}
-  if(can(actor,'SITREP')){r.sitreps={};for(const reg of [false,true]){const d=reportData(e,gs,ts,cs,reg);if(!can(actor,'Trainees')&&!can(actor,'Attendance'))for(const group of d.corpsReports||[])for(const team of group.teams)team.representatives=team.representatives.map(r=>({present:r.present}));const cfg={...normaliseSettings(e.sitrep_settings),outstanding:false};r.sitreps[reg?'Registration':'Attendance']={metrics:cfg.overall?d.metrics:[],percent:cfg.percentage&&cfg.overall?d.percent:null,categories:[...(cfg.category?d.categories:[]),...d.awardRows],corpsReports:d.corpsReports,byCounter:reg||!cfg.counter?[]:d.byCounter,text:reportText(e,d,cfg,reg,new Date(),true)}}r.sitrep_settings=normaliseSettings(e.sitrep_settings);}
+  if(can(actor,'SITREP')){r.sitreps={};for(const reg of [false,true]){const d=reportData(e,gs,ts,cs,reg);if(!can(actor,'Trainees')&&!can(actor,'Attendance'))for(const group of d.corpsReports||[])for(const team of group.teams)team.representatives=team.representatives.map(r=>({present:r.present}));const cfg={...normaliseSettings(e.sitrep_settings),outstanding:admin&&normaliseSettings(e.sitrep_settings).outstanding,counter:(counterView||can(actor,'SITREP'))&&normaliseSettings(e.sitrep_settings).counter};const report=reportPresentation(e,d,cfg,reg,new Date(),true);r.sitreps[reg?'Registration':'Attendance']={metrics:cfg.overall?d.metrics:[],percent:cfg.percentage&&cfg.overall?d.percent:null,categories:[...(cfg.category?d.categories:[]),...d.awardRows],corpsReports:d.corpsReports,byCounter:reg||!cfg.counter?[]:d.byCounter,text:report.text,report}}r.sitrep_settings=normaliseSettings(e.sitrep_settings);}
   return Response.json(r);
  }
  if(!admin){
@@ -206,7 +216,7 @@ async function handle(req,audit){try{
  if(a==='seatingCopy'){if(!uuid.test(b.source||''))throw Error('Invalid venue');if(!eventAccess(actor,b.source))return fail('Not authorised for source event',403);const v=ok(await db.from('events').select('seating_layout').eq('id',b.source).single());return Response.json(v.seating_layout);}
  if(a==='seatingSave'){const layout=validateLayout(b.layout);if(layout.targets.some(t=>t.category&&!e.categories.includes(t.category)))throw Error('Unknown target category');ok(await db.rpc('seating_save_layout',{eid:e.id,layout}));return Response.json({ok:true});}
  if(a==='seatingAssign'){const entries=b.entries;if(!Array.isArray(entries)||!entries.length||entries.length>1000||entries.some(r=>!uuid.test(r.id||'')||typeof r.target!=='string'||r.target.length>80)||new Set(entries.map(r=>r.id)).size!==entries.length)throw Error('Invalid allocation batch (1–1000 distinct guests)');ok(await db.rpc('seating_assign',{eid:e.id,entries}));return Response.json({ok:true});}
- if(a==='sitrepSave'){const settings=normaliseSettings(b.settings);const saved=ok(await db.from('events').update({sitrep_settings:settings}).eq('id',e.id).select('sitrep_settings').single());return Response.json(saved.sitrep_settings);}
+ if(a==='sitrepSave'){const settings=normaliseSettings({...b.settings,reportFormats:e.sitrep_settings?.reportFormats});const saved=ok(await db.from('events').update({sitrep_settings:settings}).eq('id',e.id).select('sitrep_settings').single());return Response.json(saved.sitrep_settings);}
  if(a==='undoAttendance'){if(!uuid.test(b.id||''))throw Error('Invalid guest');return Response.json({undone:ok(await db.rpc('attendance_undo',{eid:e.id,gid:b.id,station:str(b.counter,80)||'Counter'}))});}
  if(a==='attendanceConfigSave'){
   const config=validateAttendanceConfig(b.config),categories=[...new Set([...(e.categories||[]),...config.groups.flatMap(g=>g.categories)])];if(categories.length>40)throw Error('Maximum of 40 event categories');
@@ -268,3 +278,4 @@ async function handle(req,audit){try{
  if(a==='logs')return Response.json(await all(db,'attendance_log',e.id));
  return fail('Unknown action');
  }catch(e){const message=e.message||'Request failed';if(/artwork_number/i.test(message)&&/schema cache|does not exist|column/i.test(message)&&!/duplicate|unique constraint|check constraint/i.test(message))return fail('Database upgrade required: trainees.artwork_number is unavailable. Run migration_v0.05.3.sql in the Supabase SQL Editor for this project, then retry.',503);return fail(message);}}
+
