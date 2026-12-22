@@ -299,3 +299,8 @@ Award, promotion, team award and team representative cells now display each save
 
 ### v0.24 — Shared live SITREP formats
 - Super Admin, Event Coordinator and Registration IC can rearrange wording and insert live fields in separate Attendance / Registration SITREP templates. Save shares the format with authorised report viewers for the same event. Counts and timestamps are generated from current data; reset restores the default format. Report edits never alter attendance data. Formats reside in the existing event SITREP settings JSON; no migration needed. Other settings saves preserve the formats.
+
+### v0.25 — Registration operations and dedicated counter accounts
+- Apply migration_v0.25.sql before deployment. Existing event records and personnel accounts remain intact.
+- Active existing counters are provisioned automatically when an authorised manager opens Registration Counters for their event; Provision counter accounts retries provisioning. Newly created counters get a dedicated registration-only login. Generic credentials are encrypted using server-side AES-256-GCM; only Super Admin, assigned Event Coordinator and Registration IC can reveal or regenerate. Password regeneration disables the account during update and revokes existing sessions; if the server service key changes, regenerate unreadable credentials. Existing links remain available.
+- Individual attendance reset for the same three roles is event-scoped, logged, and available on present guest/participant rows. Counter activity remains accessible; redundant bars are removed. Attendance check-in group percentages and clearer invitation totals are displayed; zero expected displays —.

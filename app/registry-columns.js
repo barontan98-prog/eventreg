@@ -28,7 +28,7 @@ export function rosterColumns(event,guests){
   cols.push(col);
  }
  if(allocation)cols.push(column('quota','Quota',{type:'number',width:100}),readonly('registered','Registered',r=>guests.filter(g=>g.trainee_id===r.id).length),readonly('remaining','Remaining',r=>Math.max(0,(r.quota===''||r.quota==null?event.quota:Number(r.quota))-guests.filter(g=>g.trainee_id===r.id).length)),readonly('guests','Guests',r=>guests.filter(g=>g.trainee_id===r.id).map(g=>g.name).join(', ')));
- cols.push(readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'));
+ cols.push({...readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'),width:180});
  return cols;
 }
 export function guestColumns(event,categories,trainees,showInviter=true,showSeat=true,compact=false){
@@ -43,7 +43,7 @@ export function guestColumns(event,categories,trainees,showInviter=true,showSeat
   cols.push(column('registry_org:'+f,f==='UG'?'UG':organisationLabel(org,f),{type:'select',get,options:r=>[...new Set([...organisationOptions(org,details(r),f),...(get(r)?[get(r)]:[])])].map(v=>({value:v,label:v})),set:(r,v)=>({...r,registry_org:{...r.registry_org,[f]:v}})}));
  }
  for(const f of event.fields||[]){if(f===rsvpField)continue;const key=f.id||f.label,isRSVP=canonicalField(f.label)==='RSVP'||canonicalField(f.column)==='RSVP',opts=(f.options||[]).map(v=>({value:v,label:v}));cols.push(detail(key,f.column||f.label,{listDisplay:isAwardListField(f.label)||isAwardListField(f.column),get:r=>{const v=r.details?.[key]??r.details?.[f.legacyLabel||f.label]??'';return isRSVP&&v?normaliseRSVP(v):v},...(isRSVP?{normalise:normaliseRSVP}:{}),type:isRSVP?'select':f.type==='checkbox'?'multi':['select','radio'].includes(f.type)?'select':'text',required:!!f.required,options:()=>isRSVP?['Yes','No'].map(v=>({value:v,label:v})):opts}));}
- cols.push(readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'));
+ cols.push({...readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'),width:180});
  if(compact){const keys=['name','attendance_phone_override','registry_rsvp','trainee_id'];const extra=cols.filter(c=>c.required&&c.key!=='category'&&!keys.includes(c.key)&&!(c.key.startsWith('detail:')&&(event.fields||[]).some(f=>'detail:'+(f.id||f.label)===c.key&&f===primary)));return [...keys.map(k=>cols.find(c=>c.key===k)).filter(Boolean),...extra,cols.find(c=>c.key==='attendance')]}
  return cols;
 }
@@ -73,3 +73,4 @@ export function applyCell(c,r,value){
 export function validateGridRow(cols,r){
  for(const c of cols){if(c.readonly)continue;const v=c.get(r);if(c.required&&!String(v??'').trim())throw Error(c.label+' is required');if(c.type==='select'||c.type==='multi')applyCell(c,r,v);}
 }
+

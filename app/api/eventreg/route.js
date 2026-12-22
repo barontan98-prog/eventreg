@@ -1,8 +1,9 @@
+import {provisionCounter,revealCounter} from './counter-accounts';
 import {validateReportFormat} from '../../report-format';
 import {normaliseRSVP,inviterSummary} from '../../attendance-model';
 import {organisationRosterFields} from '../../organisation-model';
 import {accountActor,accountAction} from './accounts';
-import {can,eventAccess,actionPermission,isEventManager,isSuperAdmin,canEditReportPreview} from '../../access-model';
+import {can,eventAccess,actionPermission,isEventManager,isSuperAdmin,canEditReportPreview,canManageRegistration} from '../../access-model';
 import {validateLayout} from '../../seating-model';
 import {normaliseSettings,reportData,reportPresentation} from '../../sitrep-model';
 import {catalogOf,awardRosterFields,validateAwardDetails,catalogValue,canonicalField,findCorps} from '../../awards-model';
@@ -31,7 +32,7 @@ async function handle(req,audit){try{
  if(accountKey&&!actor)return fail('Session expired or access revoked. Sign in again.',401);
  admin=isEventManager(actor)&&!actor.must_change_password;staff=!!actor&&!actor.must_change_password;
  audit.actor=actor;audit.db=db;audit.action=a;audit.event=uuid.test(b.event||'')?b.event:null;audit.target=b.id||b.guest?.id||b.record?.id||b.counter_id||b.usher_id||null;
- audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountCoordinatorEvents','accountLinks','create','deleteEvent','deleteRecords','settings','workspaceSave','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','sitrepFormatSave','ticketSave','artUpload'].includes(a);
+ audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountCoordinatorEvents','accountLinks','create','deleteEvent','deleteRecords','settings','workspaceSave','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterProvision','counterCredentials','counterPasswordRotate','attendanceReset','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','sitrepFormatSave','ticketSave','artUpload'].includes(a);
  if(typeof a==='string'&&a.startsWith('account'))return await accountAction(db,a,b,key,actor,equal(key,process.env.EVENTREG_ADMIN_SECRET));
  if(actor?.must_change_password)return fail('Change your temporary password first',403);
  if(typeof a==='string'&&a.startsWith('usher'))return fail('Usher module temporarily unavailable',403);
@@ -148,6 +149,20 @@ async function handle(req,audit){try{
   if(r.guest){const t=r.guest.trainee_id?ok(await db.from('trainees').select('id,name').eq('event_id',e.id).eq('id',r.guest.trainee_id).maybeSingle()):null;r.guest=attendanceGuest(r.guest,new Map(t?[[t.id,t.name]]:[]));}return Response.json(r);
  }
  if(!staff)return fail('Not authorised',401);
+ if(a==='attendanceReset'){
+  if(!canManageRegistration(actor)||!can(actor,'Attendance','edit'))return fail('Attendance reset permission required',403);
+  if(!uuid.test(b.id||'')||!['guests','trainees'].includes(b.kind))return fail('Invalid attendee',400);
+  const person=ok(await db.from(b.kind).select('id').eq('event_id',e.id).eq('id',b.id).maybeSingle());if(!person)return fail('Attendee not found for this event',404);
+  if(b.kind==='guests')return Response.json({undone:ok(await db.rpc('attendance_undo',{eid:e.id,gid:b.id,station:'Attendance reset'}))});
+  const r=ok(await db.rpc('attendance_trainee_mark',{eid:e.id,tid:b.id,cid:null,secret_hash:null,station:'Attendance reset',category:'',undo:true}));return Response.json({undone:r.status==='undo'});
+ }
+ if(['counterProvision','counterCredentials','counterPasswordRotate'].includes(a)){
+  if(!canManageRegistration(actor)||!can(actor,'Registration Counters','edit'))return fail('Counter account management permission required',403);
+  if(a==='counterProvision'){const counters=(await all(db,'registration_counters',e.id)).filter(c=>!c.archived);let provisioned=0;for(const c of counters){await provisionCounter(db,c);provisioned++}return Response.json({provisioned});}
+  if(!uuid.test(b.id||''))return fail('Invalid counter',400);
+  const c=ok(await db.from('registration_counters').select('*').eq('event_id',e.id).eq('id',b.id).eq('archived',false).maybeSingle());if(!c)return fail('Counter not found',404);
+  return Response.json(await revealCounter(db,c,a==='counterPasswordRotate'));
+ }
  if(a==='sitrepFormatSave'){
   if(!canEditReportPreview(actor)||!can(actor,'SITREP'))return fail('Report format editing permission required',403);
   const format=validateReportFormat(b.type,b.format),settings=normaliseSettings(e.sitrep_settings);
@@ -192,13 +207,13 @@ async function handle(req,audit){try{
   if(!admin)return fail('Admin only',403);
   if(a==='counterList'){const cs=await all(db,'registration_counters',e.id),gs=await all(db,'guests',e.id),ts=await all(db,'trainees',e.id),logs=await all(db,'attendance_log',e.id);return Response.json({counters:cs.map(c=>({...counterPublic(c),count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id&&activeGuest(config,g.category)).length,participant_count:config.participant.enabled?ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,last_activity:logs.filter(l=>l.counter_id===c.id).reduce((v,l)=>!v||l.at>v?l.at:v,null)})),logs:logs.map(l=>({...l,participant_name:ts.find(t=>t.id===l.trainee_id)?.name||''}))});}
   if(b.id&&!uuid.test(b.id))throw Error('Invalid counter');
-  if(a==='counterArchive'){if(!b.id)throw Error('Select counter');ok(await db.from('registration_counters').update({archived:true,status:'Closed',last_seen:null}).eq('event_id',e.id).eq('id',b.id));return Response.json({ok:true});}
+  if(a==='counterArchive'){if(!b.id)throw Error('Select counter');ok(await db.from('registration_counters').update({archived:true,status:'Closed',last_seen:null}).eq('event_id',e.id).eq('id',b.id));ok(await db.from('eventreg_users').update({active:false,session_after:Math.floor(Date.now()/1000)+1}).eq('event_id',e.id).eq('counter_id',b.id).eq('managed_counter',true));return Response.json({ok:true});}
   if(a==='counterRotate'){if(!b.id)throw Error('Select counter');const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').update({credential_hash:hash(secret),last_seen:null}).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{})});}
   const name=str(b.name,80),personnel=str(b.personnel,200),status=b.status||'Closed',categories=b.categories||[];
   if(!name||!['Open','Temporarily Closed','Closed'].includes(status)||!Array.isArray(categories)||categories.some(x=>!e.categories.includes(x)))throw Error('Invalid counter configuration');
   const data={name,personnel,status,categories:[...new Set(categories)]};
   if(b.id){const c=ok(await db.from('registration_counters').update(data).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c)});}
-  const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{})});
+  const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());let accountError;try{await provisionCounter(db,c)}catch{accountError='Counter saved; login provisioning failed. Open Counter Credentials to retry.'}return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{}),...(accountError?{accountError}:{})});
  }
  if(a==='scan'||a==='manual'){
   if(a==='scan'&&!qrToolsEnabled(e))return Response.json({status:'qr_disabled'});

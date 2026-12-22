@@ -20,9 +20,9 @@ export function reportPresentation(event,data,settings,registration,now=new Date
  if(registration&&s.percentage)out.push('Registration progress: '+add('progress','Registration progress',data.percent));
  if(s.category){
   const title=registration?'*Registration by Category*':'*Attendance by Check-in Group*';
-  const list=data.categories.map(c=>registration?`${c.name}: ${c.expected} registered`:`${c.name}: ${c.arrived}/${c.expected} (${c.outstanding} outstanding)`);
+  const list=data.categories.map(c=>registration?`${c.name}: ${c.expected} registered`:`${c.name}: ${c.arrived}/${c.expected} (${c.outstanding} outstanding) · ${attendancePercent(c.arrived,c.expected)}`);
   out.push('',title,add('categories','Check-in group / category breakdown',list.join('\n')));
-  for(const c of data.categories){const key=encodeURIComponent(c.name);add('category:'+key+':expected',c.name+' — expected / registered',c.expected);if(!registration){add('category:'+key+':present',c.name+' — present',c.arrived);add('category:'+key+':outstanding',c.name+' — outstanding',c.outstanding);}}
+  for(const c of data.categories){const key=encodeURIComponent(c.name);add('category:'+key+':expected',c.name+' — expected / registered',c.expected);if(!registration){add('category:'+key+':present',c.name+' — present',c.arrived);add('category:'+key+':outstanding',c.name+' — outstanding',c.outstanding);add('category:'+key+':percentage',c.name+' — attendance percentage',attendancePercent(c.arrived,c.expected));}}
  }
  if(!registration&&data.corpsReports?.length){
   const corpsBlocks=[];
@@ -41,3 +41,5 @@ export function reportPresentation(event,data,settings,registration,now=new Date
  return {type,defaultFormat,savedFormat,fields,text:renderReportFormat(savedFormat||defaultFormat,fields)};
 }
 export function reportText(...args){return reportPresentation(...args).text}
+
+export const attendancePercent=(arrived,expected)=>expected>0?(arrived/expected*100).toFixed(1)+'%':'—';

@@ -1,0 +1,33 @@
+import {createCipheriv,createDecipheriv,createHash,randomBytes,randomUUID} from 'node:crypto';
+const ok=r=>{if(r.error)throw Error(r.error.message);return r.data};
+const key=()=>{const secret=process.env.SUPABASE_SERVICE_ROLE_KEY;if(!secret)throw Error('Counter password encryption is not configured');return createHash('sha256').update('eventreg-counter-password-v1\0'+secret).digest()};
+const aad=(u)=>Buffer.from(u.event_id+':'+u.counter_id+':'+u.id);
+export function sealCounterPassword(password,u){const iv=randomBytes(12),c=createCipheriv('aes-256-gcm',key(),iv);c.setAAD(aad(u));const encrypted=Buffer.concat([c.update(password,'utf8'),c.final()]);return ['v1',iv.toString('base64url'),c.getAuthTag().toString('base64url'),encrypted.toString('base64url')].join('.')}
+export function openCounterPassword(cipher,u){try{const [version,iv,tag,data]=String(cipher).split('.');if(version!=='v1')throw Error();const d=createDecipheriv('aes-256-gcm',key(),Buffer.from(iv,'base64url'));d.setAAD(aad(u));d.setAuthTag(Buffer.from(tag,'base64url'));return Buffer.concat([d.update(Buffer.from(data,'base64url')),d.final()]).toString('utf8')}catch{throw Error('Stored counter password cannot be revealed. Regenerate the password.')}}
+const password=()=>randomBytes(18).toString('base64url')+'!9a';
+export async function managedCounterUser(db,eventId,counterId){return ok(await db.from('eventreg_users').select('*').eq('event_id',eventId).eq('counter_id',counterId).eq('managed_counter',true).maybeSingle())}
+export async function provisionCounter(db,c){
+ const found=await managedCounterUser(db,c.event_id,c.id);if(found)return found;
+ if(c.archived)throw Error('Counter is archived');
+ const name=c.name,username='counter-'+String(c.name).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,14)+'-'+c.id.replace(/-/g,''),email='counter-'+randomUUID()+'@eventreg.invalid',pw=password();
+ const created=ok(await db.auth.admin.createUser({email,password:pw,email_confirm:true})).user;
+ const u={id:created.id,name,username,email,role:'registration',event_id:c.event_id,counter_id:c.id,managed_counter:true,active:true,must_change_password:false};
+ try{u.counter_password_ciphertext=sealCounterPassword(pw,u);ok(await db.from('eventreg_users').insert(u));return u}catch(e){try{await db.auth.admin.deleteUser(created.id)}catch{}const existing=await managedCounterUser(db,c.event_id,c.id);if(existing)return existing;throw e}
+}
+export async function revealCounter(db,c,rotate=false){
+ let u=await provisionCounter(db,c);
+ if(rotate){
+  const old=u.counter_password_ciphertext||'',started=Date.now(),marker='rotating:'+started+':'+randomUUID();
+  if(old.startsWith('rotating:')&&started-Number(old.split(':')[1])<120000)throw Error('Password regeneration is already in progress. Try again shortly.');
+  const pw=password(),cipher=sealCounterPassword(pw,u);
+  const locked=ok(await db.from('eventreg_users').update({active:false,session_after:Math.floor(Date.now()/1000)+1,counter_password_ciphertext:marker}).eq('id',u.id).eq('managed_counter',true).eq('counter_password_ciphertext',old).select('id').maybeSingle());
+  if(!locked)throw Error('Counter credentials changed. Retry regeneration.');
+  try{
+   ok(await db.auth.admin.updateUserById(u.id,{password:pw}));
+   ok(await db.from('eventreg_users').update({active:true,must_change_password:false,counter_password_ciphertext:cipher}).eq('id',u.id).eq('counter_password_ciphertext',marker).select('id').single());
+  }catch(e){await db.from('eventreg_users').update({counter_password_ciphertext:'rotation-failed'}).eq('id',u.id).eq('counter_password_ciphertext',marker);throw Error('Counter password regeneration failed. Retry to reactivate the account.')}
+  return {username:u.username,password:pw};
+ }
+ if(!u.active)throw Error('Counter account is disabled. Regenerate its password to reactivate.');
+ return {username:u.username,password:openCounterPassword(u.counter_password_ciphertext,u)};
+}

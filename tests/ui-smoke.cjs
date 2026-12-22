@@ -23,8 +23,8 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
    await route.fulfill({json:responses[b.action]??[],status:200});
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
-  await page.getByRole('heading',{name:'Staff sign in'}).waitFor();
-  await page.getByText('v0.24',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:'Sign In'}).waitFor();
+  await page.getByText('v0.25',{exact:true}).waitFor();
   await page.locator('.entry-preview').waitFor();
   const intro=await page.locator('.entry-intro').boundingBox(),auth=await page.locator('.entry-auth').boundingBox();
   assert(intro.x+intro.width<=auth.x,'Desktop intro and login should be side-by-side');
@@ -39,7 +39,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).backgroundColor),'rgb(9, 9, 11)');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).colorScheme),'dark');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/sign-in.png'});
-  await page.getByLabel('Username or email').fill('mock');
+  await page.getByLabel('Username').fill('mock');
   await page.getByLabel('Password',{exact:true}).fill('mock-password');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   await page.getByText('Attendance by check-in group',{exact:true}).waitFor();
@@ -52,7 +52,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.24',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.25',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'User Management',exact:true}).click();
   await page.getByRole('heading',{name:'User Management',exact:true,level:2}).waitFor();
   await page.getByRole('button',{name:'+ Add user',exact:true}).click();
@@ -281,7 +281,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   Object.assign(profile,{role:'coordinator',role_name:'Event Coordinator',event_ids:['sample-event']});
   await page.setViewportSize({width:1440,height:1000});
   await page.goto(process.env.APP_URL||'http://localhost:3010');
-  await page.getByLabel('Username or email').fill('mock');
+  await page.getByLabel('Username').fill('mock');
   await page.getByLabel('Password',{exact:true}).fill('mock-password');
   await page.getByRole('button',{name:'Sign in',exact:true}).click();
   const scopedNav=page.getByRole('navigation',{name:'Workspace'});

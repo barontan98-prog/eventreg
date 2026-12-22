@@ -16,7 +16,7 @@ const authCreated=[];
 db.auth.admin={createUser:async attrs=>{
  assert.equal(attrs.email_confirm,true);assert(!authPasswords.has(attrs.email));
  const id=require('node:crypto').randomUUID();authCreated.push({id,email:attrs.email});authPasswords.set(attrs.email,attrs.password);return {data:{user:{id,email:attrs.email}},error:null};
-},deleteUser:async id=>{const found=authCreated.find(u=>u.id===id);if(found)authPasswords.delete(found.email);return {data:{},error:null}}};
+},updateUserById:async(id,attrs)=>{const u=tables.eventreg_users.find(u=>u.id===id);if(!u)return {error:{message:'missing'}};authPasswords.set(u.email,attrs.password);return {data:{user:{id}},error:null}},deleteUser:async id=>{const found=authCreated.find(u=>u.id===id);if(found)authPasswords.delete(found.email);return {data:{},error:null}}};
 db.auth.signInWithPassword=async ({email,password})=>{
  const p=tables.eventreg_users.find(u=>u.email===email);
  if(!p||authPasswords.get(email)!==password)return {data:{session:null},error:{message:'invalid'}};
@@ -191,6 +191,28 @@ await check('shared formats are event scoped, role restricted, live and preserve
   assert.equal(tables.events[0].sitrep_settings.reportFormats.Registration,'{{event}}');
   assert.equal(JSON.stringify(tables.events[1]),other);assert.equal(JSON.stringify(tables.guests),guestSnapshot);
  }finally{tables.events[0]=prior;}
+});
+await check('counter logins are provisioned once, encrypted, event scoped and manager-only',async()=>{
+ const first=await invoke('counterProvision','registration_ic');assert.equal(first.status,200);
+ const generic=tables.eventreg_users.filter(u=>u.managed_counter);assert.equal(generic.length,2);
+ assert.equal((await invoke('counterProvision','super_admin')).status,200);assert.equal(tables.eventreg_users.filter(u=>u.managed_counter).length,2);
+ const u=generic.find(u=>u.counter_id===C1);for(const role of ['observer','registration','usher','legacy-admin'])assert([401,403].includes((await invoke('counterCredentials',role,{id:C1})).status));
+ assert.equal((await invoke('counterCredentials','coordinator',{id:C1,event:B})).status,403);
+ const revealed=await invoke('counterCredentials','registration_ic',{id:C1});assert.equal(revealed.status,200);assert.equal(revealed.body.username,u.username);assert.notEqual(revealed.body.password,u.counter_password_ciphertext);assert(!u.counter_password_ciphertext.includes(revealed.body.password));
+ const listed=await invoke('accountUsers','super_admin');assert(!JSON.stringify(listed.body).includes(u.counter_password_ciphertext));assert(!JSON.stringify(listed.body).includes(revealed.body.password));
+ const login=await invoke('accountLogin','',{login:revealed.body.username,password:revealed.body.password});assert.equal(login.status,200);assert.equal(login.body.profile.counter_id,C1);assert.equal(login.body.profile.role,'registration');
+ assert.equal((await invoke('accountPassword',login.body.key,{current:revealed.body.password,password:'New-password-123'})).status,403);
+ const rotated=await invoke('counterPasswordRotate','coordinator',{id:C1});assert.equal(rotated.status,200);assert.notEqual(rotated.body.password,revealed.body.password);
+ assert.equal((await invoke('accountMe',login.body.key)).status,401);assert.equal((await invoke('accountLogin','',{login:revealed.body.username,password:revealed.body.password})).status,401);
+ const again=await invoke('counterCredentials','super_admin',{id:C1});assert.equal(again.body.password,rotated.body.password);
+});
+await check('individual attendance reset is restricted to the requested event managers and IC',async()=>{
+ for(const role of ['registration','observer','usher','legacy-admin'])assert([401,403].includes((await invoke('attendanceReset',role,{kind:'guests',id:G1})).status));
+ assert.equal((await invoke('attendanceReset','registration_ic',{kind:'guests',id:G2,event:B})).status,403);
+ assert.equal((await invoke('attendanceReset','registration_ic',{kind:'guests',id:G1})).status,200);
+ assert.equal((await invoke('attendanceReset','coordinator',{kind:'guests',id:G1})).status,200);
+ assert.equal((await invoke('attendanceReset','super_admin',{kind:'guests',id:G1})).status,200);
+ assert.equal((await invoke('attendanceReset','super_admin',{kind:'guests',id:U1})).status,404);
 });
 await check('usher endpoints disabled for all identities',async()=>{for(const role of ['usher','super_admin','usher-link'])for(const action of ['usherSession','usherLookup','usherSearch','usherMark','usherList'])assert.equal((await invoke(action,role,{usher_id:U1})).status,403)});
 await check('disabled, revoked and first-login accounts denied',async()=>{assert.equal((await invoke('events','disabled')).status,401);assert.equal((await invoke('events','revoked')).status,401);assert.equal((await invoke('events','temp')).status,403)});

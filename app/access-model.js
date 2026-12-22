@@ -28,3 +28,5 @@ export function eventAccess(p,event,now=Date.now()){return !!p?.active&&(!p.expi
 
 // Shared report formats may be changed only by these event-authorised roles.
 export const canEditReportPreview=p=>['super_admin','coordinator','registration_ic'].includes(p?.role);
+
+export const canManageRegistration=p=>['super_admin','coordinator','registration_ic'].includes(p?.role);

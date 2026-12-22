@@ -405,3 +405,8 @@ pre,.sitrep-preview{background:#f1f4f5;border:1px solid var(--line);color:var(--
 textarea.report-preview-editor{width:100%;min-height:240px;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;line-height:1.5;color:inherit;background:var(--panel,#151518);}
 
 .report-field-toolbar{align-items:flex-end}.report-field-toolbar label{flex:1;min-width:180px;max-width:500px}.report-field-toolbar button{align-self:flex-end}.report-preview-editor{font-family:inherit}
+
+/* v0.25 Registration operations alignment */
+.counter-guest-total{display:grid;grid-template-columns:auto auto;align-items:center;gap:4px 12px;min-width:180px}.counter-guest-total span{font-size:13px;font-weight:600}.counter-guest-total strong{font-size:21px;line-height:1.15;text-align:right}
+.grid-tools{align-items:flex-end;gap:8px}.grid-tools>button,.grid-tools>input,.grid-tools>select,.grid-tools>label>input{height:36px;box-sizing:border-box;margin:0}.grid-tools>label{margin:0;display:flex;flex-direction:column;gap:4px}.grid-tools>label>input{width:78px}.grid-tools>input,.grid-tools>select{min-width:150px}.grid-topbar{align-items:center}.grid-topbar .toolbar{align-items:center}
+.sheet-grid td.grid-attendance-present,.sheet-grid tbody tr:nth-child(even) td.grid-attendance-present,.attendance-present{background:#184c34!important;color:#b7f7cc!important;font-weight:600}.grid-reset-attendance{margin-left:8px;padding:3px 8px!important;font-size:11px;min-height:24px!important;white-space:nowrap}.sheet-grid td.grid-attendance-present{white-space:normal}
