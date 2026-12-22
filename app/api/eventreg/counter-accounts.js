@@ -34,3 +34,20 @@ export async function revealCounter(db,c,rotate=false){
  if(!u.active)throw Error('Counter account is disabled. Regenerate its password to reactivate.');
  return {username:u.username,password:openCounterPassword(u.counter_password_ciphertext,u)};
 }
+
+// Only retired, disabled generic logins on a named counter with an enabled IC
+// replacement are eligible. Never remove an individual user or active login.
+export async function retireAssignedCounterLogin(db,eventId,counterId){
+ if(!eventId||!counterId)return {};
+ try{
+  const c=ok(await db.from('registration_counters').select('id,name,login_mode').eq('event_id',eventId).eq('id',counterId).eq('archived',false).maybeSingle());
+  if(!c||!namedCounter(c))return {};
+  const assigned=ok(await db.from('eventreg_users').select('id,expires_at').eq('event_id',eventId).eq('counter_id',counterId).eq('role','registration_ic').eq('managed_counter',false).eq('active',true));
+  if(!assigned.some(u=>!u.expires_at||Date.parse(u.expires_at)>Date.now()))return {};
+  const obsolete=await managedCounterUser(db,eventId,counterId);
+  if(!obsolete||obsolete.active||obsolete.role!=='registration')return {};
+  const removed=ok(await db.from('eventreg_users').delete().eq('id',obsolete.id).eq('event_id',eventId).eq('counter_id',counterId).eq('role','registration').eq('managed_counter',true).eq('active',false).select('id').maybeSingle());
+  if(!removed)return {};
+  ok(await db.auth.admin.deleteUser(obsolete.id));return {retiredLogin:true};
+ }catch{return {cleanupWarning:'Assignment saved, but obsolete login cleanup could not complete. Contact Super Admin.'}}
+}

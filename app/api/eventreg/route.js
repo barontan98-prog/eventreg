@@ -1,4 +1,4 @@
-import {provisionCounter,revealCounter,namedCounter} from './counter-accounts';
+import {provisionCounter,revealCounter,namedCounter,retireAssignedCounterLogin} from './counter-accounts';
 import {validateReportFormat} from '../../report-format';
 import {normaliseRSVP,inviterSummary} from '../../attendance-model';
 import {organisationRosterFields} from '../../organisation-model';
@@ -216,7 +216,7 @@ async function handle(req,audit){try{
   const previous=b.id?ok(await db.from('registration_counters').select('*').eq('event_id',e.id).eq('id',b.id).eq('archived',false).single()):null;
   const login_mode=namedCounter({name})?'named':b.login_mode??previous?.login_mode??'generic';if(!['generic','named'].includes(login_mode))throw Error('Invalid counter login mode');if((previous?login_mode!==(namedCounter(previous)?'named':'generic'):login_mode==='named')&&!isEventManager(actor))return fail('Only Super Admin or Event Coordinator can configure named counters',403);
   const data={name,personnel,status,categories:[...new Set(categories)],login_mode,...(login_mode==='named'&&previous&&!namedCounter(previous)?{credential_hash:hash(randomBytes(32).toString('hex')),last_seen:null}:{})};
-  if(b.id){const c=ok(await db.from('registration_counters').update(data).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());if(namedCounter(c)){ok(await db.from('eventreg_users').update({active:false,session_after:Math.floor(Date.now()/1000)+1}).eq('event_id',e.id).eq('counter_id',c.id).eq('managed_counter',true));}return Response.json({counter:counterPublic(c)});}
+  if(b.id){const c=ok(await db.from('registration_counters').update(data).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());if(namedCounter(c)){ok(await db.from('eventreg_users').update({active:false,session_after:Math.floor(Date.now()/1000)+1}).eq('event_id',e.id).eq('counter_id',c.id).eq('managed_counter',true));}const retired=namedCounter(c)?await retireAssignedCounterLogin(db,e.id,c.id):{};return Response.json({counter:counterPublic(c),...retired});}
   const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());let accountError;try{if(!namedCounter(c))await provisionCounter(db,c)}catch{accountError='Counter saved; login provisioning failed. Open Counter Credentials to retry.'}return Response.json({counter:counterPublic(c),...(counterLinkAllowed&&!namedCounter(c)?{secret}:{}),...(accountError?{accountError}:{})});
  }
  if(a==='scan'||a==='manual'){

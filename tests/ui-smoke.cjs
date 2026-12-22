@@ -24,7 +24,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign In'}).waitFor();
-  await page.getByText('v0.27',{exact:true}).waitFor();
+  await page.getByText('v0.28',{exact:true}).waitFor();
   await page.locator('.entry-preview').waitFor();
   const intro=await page.locator('.entry-intro').boundingBox(),auth=await page.locator('.entry-auth').boundingBox();
   assert(intro.x+intro.width<=auth.x,'Desktop intro and login should be side-by-side');
@@ -52,7 +52,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.27',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.28',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'User Management',exact:true}).click();
   await page.getByRole('heading',{name:'User Management',exact:true,level:2}).waitFor();
   await page.getByRole('button',{name:'+ Add user',exact:true}).click();
@@ -136,8 +136,15 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   await initialNav.getByRole('button',{name:'SITREP',exact:true}).click();
   await page.getByRole('heading',{name:'Awards & Promotions SITREP'}).waitFor();
   await page.getByRole('button',{name:'Edit report preview',exact:true}).click();
-  const reportEditor=page.getByRole('textbox',{name:'Edit report preview'});
-  await reportEditor.fill('Reordered report\n{{event}}');
+  const reportEditor=page.getByLabel('Report lines');
+  await page.getByRole('button',{name:'Edit line 1',exact:true}).click();
+  await page.getByRole('textbox',{name:'Wording 1',exact:true}).fill('');
+  await page.getByRole('button',{name:'Done',exact:true}).click();
+  await page.getByRole('button',{name:'+ Text line',exact:true}).click();
+  await page.getByRole('button',{name:'Edit line 2',exact:true}).click();
+  await page.getByRole('textbox',{name:'Wording 1',exact:true}).fill('Reordered report');
+  await page.getByRole('button',{name:'Done',exact:true}).click();
+  await page.getByRole('button',{name:'Move line 2 up',exact:true}).click();
   await page.getByRole('button',{name:'Save report format',exact:true}).click();
   await page.getByText('Report format saved for this event.').waitFor();
   const [editedReport]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Export text',exact:true}).click()]);

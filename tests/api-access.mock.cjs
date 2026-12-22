@@ -236,6 +236,22 @@ await check('v0.27 short generic credentials and user deletion protection',async
  assert.equal(login.status,200);assert.equal((await invoke('accountDelete','observer',{id:target.id})).status,403);
  assert.equal((await invoke('accountDelete','coordinator',{id:target.id})).status,200);assert(!tables.eventreg_users.some(x=>x.id===target.id));assert.equal((await invoke('accountMe',login.body.key)).status,401);
 });
+await check('v0.28 retired generic IC login removed only after named replacement assigned',async()=>{
+ const made=await invoke('counterSave','super_admin',{name:'Spare counter',personnel:'Test',status:'Open',categories:[]});assert.equal(made.status,200);
+ const cid=made.body.counter.id,obsolete=tables.eventreg_users.find(u=>u.counter_id===cid&&u.managed_counter);
+ assert(obsolete&&obsolete.active);
+ const converted=await invoke('counterSave','super_admin',{id:cid,name:'Registration IC 99',personnel:'Test',status:'Open',categories:[],login_mode:'named'});assert.equal(converted.status,200);
+ assert(tables.eventreg_users.some(u=>u.id===obsolete.id&&!u.active),'keep disabled account until assignment');
+ assert.equal((await invoke('accountAssignIC','registration_ic',{id:roleIds.registration_ic,counter_id:cid})).status,403);
+ assert(tables.eventreg_users.some(u=>u.id===obsolete.id));
+ const assigned=await invoke('accountAssignIC','coordinator',{id:roleIds.registration_ic,counter_id:cid});
+ assert.equal(assigned.status,200);assert.equal(assigned.body.retiredLogin,true);
+ assert(!tables.eventreg_users.some(u=>u.id===obsolete.id));
+ assert(tables.eventreg_users.some(u=>u.id===roleIds.registration_ic&&u.counter_id===cid&&u.active));
+ assert(tables.eventreg_users.some(u=>u.counter_id===C1&&u.managed_counter));
+ const ic=tables.eventreg_users.find(u=>u.id===roleIds.registration_ic);ic.counter_id=null;ic.session_after=0;
+ tables.registration_counters=tables.registration_counters.filter(c=>c.id!==cid);
+});
 await check('individual attendance reset is restricted to the requested event managers and IC',async()=>{
  for(const role of ['registration','observer','usher','legacy-admin'])assert([401,403].includes((await invoke('attendanceReset',role,{kind:'guests',id:G1})).status));
  assert.equal((await invoke('attendanceReset','registration_ic',{kind:'guests',id:G2,event:B})).status,403);

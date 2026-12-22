@@ -315,3 +315,8 @@ Award, promotion, team award and team representative cells now display each save
 - New generic accounts use a unique nine-character username (c plus eight hexadecimal characters) and a twelve-character random password. Regenerate credentials converts legacy long usernames while rotating passwords and revoking sessions. Other existing credentials remain valid until deliberately regenerated.
 - Super Admin and assigned Event Coordinators can permanently delete eligible user accounts. Own account, Super Admin accounts, and generic counter accounts are protected; archive a counter to disable its generic account. Event records and audit history are retained.
 - Apply migration_v0.27.sql before running v0.27 in production.
+
+### v0.28 — Visual SITREP editor and obsolete counter login cleanup
+- Edit reports using a reorderable line list rather than raw template syntax. Drag or use arrows, change wording and headings, search and add live fields singly or in batches, split group/award summaries into separate lines, and undo/redo edits. Existing shared saved formats remain compatible; live counters are resolved at view/copy/export time.
+- Retire and delete only disabled managed generic logins where the named Registration IC counter has an enabled, unexpired, individually assigned IC user. The actual staff account is retained. Assignment through User Management or the counter page triggers cleanup.
+- No schema change. For existing disabled retired accounts, a tightly scoped one-time cleanup may delete the Auth identity and cascading profile only after confirming a valid named replacement.

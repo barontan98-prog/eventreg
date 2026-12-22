@@ -1,5 +1,5 @@
 import {createClient} from '@supabase/supabase-js';
-import {namedCounter} from './counter-accounts';
+import {namedCounter,retireAssignedCounterLogin} from './counter-accounts';
 import {randomUUID} from 'node:crypto';
 import {BUILTIN,validPermissions,eventAccess,isEventManager,isSuperAdmin} from '../../access-model';
 const ok=r=>{if(r.error)throw Error(r.error.message);return r.data};
@@ -48,7 +48,7 @@ export async function accountAction(db,a,b,key,actor,bootstrapKey){
  if(a==='accountCreate'){
   if(!global&&(isEventManager({role:str(b.role,100)})||!permittedEvent(b.event_id)))return fail('Cannot create this account or assign it to this event',403);
   const id=await identity(db,b),assignment=await assigned(db,b),password=newPassword(b.password);const u=ok(await db.auth.admin.createUser({email:id.email,password,email_confirm:true})).user;
-  try{ok(await db.from('eventreg_users').insert({id:u.id,...id,...assignment,active:b.active!==false,must_change_password:true}))}catch(e){await db.auth.admin.deleteUser(u.id);throw e}return Response.json({ok:true});
+  try{ok(await db.from('eventreg_users').insert({id:u.id,...id,...assignment,active:b.active!==false,must_change_password:true}))}catch(e){await db.auth.admin.deleteUser(u.id);throw e}return Response.json({ok:true,...(assignment.role==='registration_ic'&&b.active!==false?await retireAssignedCounterLogin(db,assignment.event_id,assignment.counter_id):{})});
  }
  if(a==='accountUpdate'){
   if(!uuid.test(b.id||''))throw Error('Invalid user');const previous=ok(await db.from('eventreg_users').select('*').eq('id',b.id).single());
@@ -57,7 +57,7 @@ export async function accountAction(db,a,b,key,actor,bootstrapKey){
   if(b.id===actor.id&&(assignment.role!=='super_admin'||b.active===false))throw Error('You cannot remove your own Super Admin access');
   let q=db.from('eventreg_users').update({...assignment,name,active:b.active!==false,...(b.id===actor.id?{}:{session_after:Math.floor(Date.now()/1000)+1})}).eq('id',previous.id);
   if(!global)q=q.eq('role',previous.role).eq('event_id',previous.event_id);
-  ok(await q.select('id').single());return Response.json({ok:true});
+  ok(await q.select('id').single());return Response.json({ok:true,...(assignment.role==='registration_ic'&&b.active!==false?await retireAssignedCounterLogin(db,assignment.event_id,assignment.counter_id):{})});
  }
  if(a==='accountAssignIC'){
   if(!uuid.test(b.id||'')||!uuid.test(b.event||'')||!uuid.test(b.counter_id||'')||!permittedEvent(b.event))return fail('Invalid or unauthorised assignment',403);
@@ -65,7 +65,7 @@ export async function accountAction(db,a,b,key,actor,bootstrapKey){
   if(!c||!namedCounter(c))return fail('Select a Registration IC counter',400);
   const u=ok(await db.from('eventreg_users').update({counter_id:c.id,session_after:Math.floor(Date.now()/1000)+1}).eq('id',b.id).eq('event_id',b.event).eq('role','registration_ic').eq('managed_counter',false).eq('active',true).select('id').maybeSingle());
   if(!u)return fail('Select an enabled Registration IC user assigned to this event',403);
-  return Response.json({ok:true});
+  return Response.json({ok:true,...await retireAssignedCounterLogin(db,b.event,c.id)});
  }
  if(a==='accountDelete'){
   if(!uuid.test(b.id||'')||b.id===actor.id)return fail('You cannot delete your own account',403);
