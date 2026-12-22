@@ -1,4 +1,4 @@
-import {provisionCounter,revealCounter} from './counter-accounts';
+import {provisionCounter,revealCounter,namedCounter} from './counter-accounts';
 import {validateReportFormat} from '../../report-format';
 import {normaliseRSVP,inviterSummary} from '../../attendance-model';
 import {organisationRosterFields} from '../../organisation-model';
@@ -32,7 +32,7 @@ async function handle(req,audit){try{
  if(accountKey&&!actor)return fail('Session expired or access revoked. Sign in again.',401);
  admin=isEventManager(actor)&&!actor.must_change_password;staff=!!actor&&!actor.must_change_password;
  audit.actor=actor;audit.db=db;audit.action=a;audit.event=uuid.test(b.event||'')?b.event:null;audit.target=b.id||b.guest?.id||b.record?.id||b.counter_id||b.usher_id||null;
- audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountCoordinatorEvents','accountLinks','create','deleteEvent','deleteRecords','settings','workspaceSave','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterProvision','counterCredentials','counterPasswordRotate','attendanceReset','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','sitrepFormatSave','ticketSave','artUpload'].includes(a);
+ audit.write=['accountLogout','accountPassword','accountCreate','accountUpdate','accountAssignIC','accountDelete','accountReset','accountRevoke','accountRoleSave','accountRoleDelete','accountCoordinatorEvents','accountLinks','create','deleteEvent','deleteRecords','settings','workspaceSave','saveGuest','edit','import','importTrainees','saveTrainee','bulkQuota','updateQuota','rosterFields','scan','manual','undoAttendance','attendanceMapping','attendanceConfigSave','counterSave','counterArchive','counterRotate','counterProvision','counterCredentials','counterPasswordRotate','attendanceReset','counterScan','deskMark','deskWalkin','counterTrainee','counterWalkin','deskUndoTrainee','usherSave','usherRotate','usherRevoke','usherMark','seatingAssign','seatingSave','sitrepSave','sitrepFormatSave','ticketSave','artUpload'].includes(a);
  if(typeof a==='string'&&a.startsWith('account'))return await accountAction(db,a,b,key,actor,equal(key,process.env.EVENTREG_ADMIN_SECRET));
  if(actor?.must_change_password)return fail('Change your temporary password first',403);
  if(typeof a==='string'&&a.startsWith('usher'))return fail('Usher module temporarily unavailable',403);
@@ -87,7 +87,7 @@ async function handle(req,audit){try{
  const attendanceGuest=(g,names)=>({id:g.id,counter_id:g.counter_id,name:g.name,category:g.category,organisation:g.organisation,seat:(e.seating_layout?.targets||[]).find(t=>t.id===g.seating_target)?.label||g.seat,seating_target:g.seating_target,seated_at:g.arrived_at?g.seated_at:null,arrived_at:g.arrived_at,counter:g.counter,arrival_method:g.arrival_method,inviter_name:names.get(g.trainee_id)||'',trainee_id:g.trainee_id,rsvp:guestRsvp(e,g),designation:g.attendance_designation||detailValue(g.details,'Designation','Rank')||(e.fields||[]).filter(f=>/designation|rank/i.test(f.label||'')).map(f=>g.details?.[f.id||f.label]).find(Boolean)||'',phone:g.details?.__attendance_phone_override??(attendanceContact(e,g,'phone')||g.attendance_phone||''),car_plate:attendanceContact(e,g,'car_plate')});
  const hash=v=>createHash('sha256').update(v).digest('hex');
  const counterLinkAllowed=e.allow_station_links!==false&&!!actor&&(isEventManager(actor)||can(actor,'Attendance','create')&&!actor.counter_id);
- const counterPublic=c=>({id:c.id,name:c.name,personnel:c.personnel,categories:c.categories,status:c.status,last_seen:c.last_seen,archived:c.archived});
+ const counterPublic=c=>({id:c.id,name:c.name,personnel:c.personnel,categories:c.categories,status:c.status,last_seen:c.last_seen,archived:c.archived,login_mode:namedCounter(c)?'named':'generic'});
  const deskData=async(c=null)=>{
   const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name])),rows=await all(db,'guests',e.id);
   const allowed=x=>!c?.categories?.length||c.categories.includes(x.category), open=!c||c.status==='Open';
@@ -137,6 +137,7 @@ async function handle(req,audit){try{
   else if(e.allow_station_links===false||!key||key.length>128)return fail('Counter links disabled or invalid',403);
   let cq=db.from('registration_counters').select('*').eq('id',b.counter_id).eq('event_id',e.id).eq('archived',false);if(!actor)cq=cq.eq('credential_hash',hash(key));const c=ok(await cq.maybeSingle());const digest=c?.credential_hash;
   if(!c)return fail('Invalid or revoked counter link',401);
+  if(namedCounter(c)&&(!actor||actor.managed_counter||!isEventManager(actor)&&actor.role!=='registration_ic'))return fail('Registration IC counter requires an assigned named account',403);
   if(a==='counterSession'){
    const touched=ok(await db.from('registration_counters').update({last_seen:new Date().toISOString()}).eq('id',c.id).eq('credential_hash',digest).eq('archived',false).select().maybeSingle());if(!touched)return fail('Counter link revoked',401);
    return Response.json(await deskData(touched));
@@ -158,9 +159,10 @@ async function handle(req,audit){try{
  }
  if(['counterProvision','counterCredentials','counterPasswordRotate'].includes(a)){
   if(!canManageRegistration(actor)||!can(actor,'Registration Counters','edit'))return fail('Counter account management permission required',403);
-  if(a==='counterProvision'){const counters=(await all(db,'registration_counters',e.id)).filter(c=>!c.archived);let provisioned=0;for(const c of counters){await provisionCounter(db,c);provisioned++}return Response.json({provisioned});}
+  if(a==='counterProvision'){const counters=(await all(db,'registration_counters',e.id)).filter(c=>!c.archived&&!namedCounter(c));let provisioned=0;for(const c of counters){await provisionCounter(db,c);provisioned++}return Response.json({provisioned});}
   if(!uuid.test(b.id||''))return fail('Invalid counter',400);
   const c=ok(await db.from('registration_counters').select('*').eq('event_id',e.id).eq('id',b.id).eq('archived',false).maybeSingle());if(!c)return fail('Counter not found',404);
+  if(namedCounter(c))return fail('Registration IC counter uses named accounts only',403);
   return Response.json(await revealCounter(db,c,a==='counterPasswordRotate'));
  }
  if(a==='sitrepFormatSave'){
@@ -205,15 +207,17 @@ async function handle(req,audit){try{
  }
  if(['counterList','counterSave','counterRotate','counterArchive'].includes(a)){
   if(!admin)return fail('Admin only',403);
-  if(a==='counterList'){const cs=await all(db,'registration_counters',e.id),gs=await all(db,'guests',e.id),ts=await all(db,'trainees',e.id),logs=await all(db,'attendance_log',e.id);return Response.json({counters:cs.map(c=>({...counterPublic(c),count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id&&activeGuest(config,g.category)).length,participant_count:config.participant.enabled?ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,last_activity:logs.filter(l=>l.counter_id===c.id).reduce((v,l)=>!v||l.at>v?l.at:v,null)})),logs:logs.map(l=>({...l,participant_name:ts.find(t=>t.id===l.trainee_id)?.name||''}))});}
+  if(a==='counterList'){const cs=await all(db,'registration_counters',e.id),gs=await all(db,'guests',e.id),ts=await all(db,'trainees',e.id),logs=await all(db,'attendance_log',e.id);const icUsers=isEventManager(actor)?ok(await db.from('eventreg_users').select('id,name,username,counter_id,active').eq('event_id',e.id).eq('role','registration_ic').eq('managed_counter',false)):[];return Response.json({icUsers,counters:cs.map(c=>({...counterPublic(c),count:gs.filter(g=>g.arrived_at&&g.counter_id===c.id&&activeGuest(config,g.category)).length,participant_count:config.participant.enabled?ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,last_activity:logs.filter(l=>l.counter_id===c.id).reduce((v,l)=>!v||l.at>v?l.at:v,null)})),logs:logs.map(l=>({...l,participant_name:ts.find(t=>t.id===l.trainee_id)?.name||''}))});}
   if(b.id&&!uuid.test(b.id))throw Error('Invalid counter');
   if(a==='counterArchive'){if(!b.id)throw Error('Select counter');ok(await db.from('registration_counters').update({archived:true,status:'Closed',last_seen:null}).eq('event_id',e.id).eq('id',b.id));ok(await db.from('eventreg_users').update({active:false,session_after:Math.floor(Date.now()/1000)+1}).eq('event_id',e.id).eq('counter_id',b.id).eq('managed_counter',true));return Response.json({ok:true});}
-  if(a==='counterRotate'){if(!b.id)throw Error('Select counter');const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').update({credential_hash:hash(secret),last_seen:null}).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{})});}
+  if(a==='counterRotate'){if(!b.id)throw Error('Select counter');const previous=ok(await db.from('registration_counters').select('*').eq('event_id',e.id).eq('id',b.id).single());if(namedCounter(previous))return fail('Named counters do not use access links',403);const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').update({credential_hash:hash(secret),last_seen:null}).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{})});}
   const name=str(b.name,80),personnel=str(b.personnel,200),status=b.status||'Closed',categories=b.categories||[];
   if(!name||!['Open','Temporarily Closed','Closed'].includes(status)||!Array.isArray(categories)||categories.some(x=>!e.categories.includes(x)))throw Error('Invalid counter configuration');
-  const data={name,personnel,status,categories:[...new Set(categories)]};
-  if(b.id){const c=ok(await db.from('registration_counters').update(data).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());return Response.json({counter:counterPublic(c)});}
-  const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());let accountError;try{await provisionCounter(db,c)}catch{accountError='Counter saved; login provisioning failed. Open Counter Credentials to retry.'}return Response.json({counter:counterPublic(c),...(counterLinkAllowed?{secret}:{}),...(accountError?{accountError}:{})});
+  const previous=b.id?ok(await db.from('registration_counters').select('*').eq('event_id',e.id).eq('id',b.id).eq('archived',false).single()):null;
+  const login_mode=namedCounter({name})?'named':b.login_mode??previous?.login_mode??'generic';if(!['generic','named'].includes(login_mode))throw Error('Invalid counter login mode');if((previous?login_mode!==(namedCounter(previous)?'named':'generic'):login_mode==='named')&&!isEventManager(actor))return fail('Only Super Admin or Event Coordinator can configure named counters',403);
+  const data={name,personnel,status,categories:[...new Set(categories)],login_mode,...(login_mode==='named'&&previous&&!namedCounter(previous)?{credential_hash:hash(randomBytes(32).toString('hex')),last_seen:null}:{})};
+  if(b.id){const c=ok(await db.from('registration_counters').update(data).eq('event_id',e.id).eq('id',b.id).eq('archived',false).select().single());if(namedCounter(c)){ok(await db.from('eventreg_users').update({active:false,session_after:Math.floor(Date.now()/1000)+1}).eq('event_id',e.id).eq('counter_id',c.id).eq('managed_counter',true));}return Response.json({counter:counterPublic(c)});}
+  const secret=randomBytes(32).toString('hex');const c=ok(await db.from('registration_counters').insert({...data,event_id:e.id,credential_hash:hash(secret)}).select().single());let accountError;try{if(!namedCounter(c))await provisionCounter(db,c)}catch{accountError='Counter saved; login provisioning failed. Open Counter Credentials to retry.'}return Response.json({counter:counterPublic(c),...(counterLinkAllowed&&!namedCounter(c)?{secret}:{}),...(accountError?{accountError}:{})});
  }
  if(a==='scan'||a==='manual'){
   if(a==='scan'&&!qrToolsEnabled(e))return Response.json({status:'qr_disabled'});

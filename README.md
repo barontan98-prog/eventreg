@@ -309,3 +309,9 @@ Award, promotion, team award and team representative cells now display each save
 - Attendance SITREP has aligned present and expected rows, following configured enabled check-in groups. The counter breakdown panel and default report section are removed; Registration Counters and explicitly saved report templates remain intact.
 - Every nominal roll shows Expected, Present and Outstanding from saved records, independent of search filters. Guests are scoped to the fallback group rather than counting separately configured groups twice. Other groups retain their own nominal rolls. Bulk all-event guest deletion is not offered on a scoped group page; use spreadsheet selection to delete selected records.
 - No database migration is required.
+
+### v0.27 — Counter accounts and user management
+- Registration IC counters use named Registration IC accounts. Super Admin / Event Coordinator can assign enabled IC users already belonging to the event from Registration Counters or User Management. Existing counters named Registration IC are converted by the migration; their generic login and bearer links are disabled. Existing named users are not automatically reassigned based on names.
+- New generic accounts use a unique nine-character username (c plus eight hexadecimal characters) and a twelve-character random password. Regenerate credentials converts legacy long usernames while rotating passwords and revoking sessions. Other existing credentials remain valid until deliberately regenerated.
+- Super Admin and assigned Event Coordinators can permanently delete eligible user accounts. Own account, Super Admin accounts, and generic counter accounts are protected; archive a counter to disable its generic account. Event records and audit history are retained.
+- Apply migration_v0.27.sql before running v0.27 in production.
