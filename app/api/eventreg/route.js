@@ -78,7 +78,7 @@ async function handle(req,audit){try{
    if(plan.steps.length)patch.sitrep_settings=renameSitrep(patch.sitrep_settings||e.sitrep_settings,plan.steps);
    // The workspace and every changed assignment commit together or not at all.
    saved=ok(await db.rpc('eventreg_save_award_workspace',{eid:e.id,expected_config:e.workspace_config??null,expected_sitrep:e.sitrep_settings??null,patch,roster:plan.rows}));
-  }else {let q=db.from('events').update(patch).eq('id',e.id);if(e.workspace_config)q=q.eq('workspace_config',JSON.stringify(e.workspace_config));saved=ok(await q.select().maybeSingle());if(!saved)throw Error('Workspace changed. Refresh and save again.');}
+  }else {saved=ok(await db.rpc('eventreg_save_workspace',{eid:e.id,expected_config:e.workspace_config??null,expected_sitrep:e.sitrep_settings??null,patch}));if(!saved)throw Error('Workspace changed. Refresh and save again.');}
   const {seating_layout,...rest}=saved;return Response.json(rest);
  }
 

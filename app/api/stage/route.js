@@ -40,7 +40,7 @@ export async function POST(req){
    return reply(ok(await q).filter(e=>eventAccess(actor,e.id)).map(e=>({id:e.id,name:e.name,queueCeremony:e.workspace_config?.queueCardManifest?.ceremony||null})))
   }
   if(!event||!eventAccess(actor,event))return fail('No access to this event.',403)
-  const e=ok(await db.from('events').select('id,name,workspace_config,inviter_label,roster_fields').eq('id',event).single())
+  const e=ok(await db.from('events').select('id,name,workspace_config,sitrep_settings,inviter_label,roster_fields').eq('id',event).single())
   if(action==='syncQueueCards'){
    if(e.inviter_label!=='Awardee')return fail('Queue cards require an awardee event.')
    if(typeof ceremony!=='string'||!ceremony.trim()||ceremony.length>200)return fail('Missing Stage Management ceremony identifier.')
@@ -53,7 +53,7 @@ export async function POST(req){
    const byID=new Map(roster.map(t=>[t.id,rosterAttendance(t,e)]))
    const mismatches=manifest.filter(card=>cardDifferences(byID.get(card.id),card).length).length
    const cfg={...e.workspace_config,queueCardManifest:{ceremony,syncedAt:new Date().toISOString(),cards:manifest}}
-   const updated=ok(await db.from('events').update({workspace_config:cfg}).eq('id',event).eq('workspace_config',JSON.stringify(e.workspace_config)).select('id').maybeSingle())
+   const updated=ok(await db.rpc('eventreg_save_workspace',{eid:event,expected_config:e.workspace_config??null,expected_sitrep:e.sitrep_settings??null,patch:{workspace_config:cfg}}))
    if(!updated)return fail('Workspace changed. Reopen the sync and try again.',409)
    return reply({count:manifest.length,mismatches})
   }
