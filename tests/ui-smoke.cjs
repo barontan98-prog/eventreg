@@ -24,7 +24,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign In'}).waitFor();
-  await page.getByText('v0.30.1',{exact:true}).waitFor();
+  await page.getByText('v0.31',{exact:true}).waitFor();
   await page.locator('.entry-preview').waitFor();
   const intro=await page.locator('.entry-intro').boundingBox(),auth=await page.locator('.entry-auth').boundingBox();
   assert(intro.x+intro.width<=auth.x,'Desktop intro and login should be side-by-side');
@@ -52,7 +52,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.30.1',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.31',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'User Management',exact:true}).click();
   await page.getByRole('heading',{name:'User Management',exact:true,level:2}).waitFor();
   await page.getByRole('button',{name:'+ Add user',exact:true}).click();
@@ -137,6 +137,31 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   await page.getByRole('heading',{name:'Awards & Promotions SITREP'}).waitFor();
   await page.getByRole('button',{name:'Edit report preview',exact:true}).click();
   const reportEditor=page.getByLabel('Report lines');
+  // v0.31 stacked pointer-drag: exercise both range and noncontiguous selection.
+  await page.getByRole('button',{name:'+ Text line',exact:true}).click();
+  await page.getByRole('button',{name:'+ Blank line',exact:true}).click();
+  await page.getByRole('button',{name:'+ Text line',exact:true}).click();
+  const selectLine=i=>page.getByRole('button',{name:'Select line '+i,exact:true});
+  await selectLine(1).click();await selectLine(3).click({modifiers:['Shift']});
+  assert.equal(await page.locator('.report-selection-count').textContent(),'3 selected');
+  await selectLine(2).click({modifiers:['Control']});
+  assert.equal(await page.locator('.report-selection-count').textContent(),'2 selected');
+  const handle=page.getByRole('button',{name:'Drag line 1',exact:true});
+  await handle.scrollIntoViewIfNeeded();
+  const source=await handle.boundingBox(),target=await reportEditor.locator('[data-report-index="3"]').boundingBox();
+  await page.mouse.move(source.x+source.width/2,source.y+source.height/2);
+  await page.mouse.down();
+  await page.mouse.move(target.x+target.width/2,target.y+target.height-4,{steps:10});
+  await page.locator('.report-stack-badge').waitFor();
+  assert.equal(await page.locator('.report-stack-badge').textContent(),'2 lines');
+  await page.mouse.up();
+  assert.equal(await page.locator('.report-stack-ghost').count(),0);
+  assert.match(await reportEditor.locator('[data-report-index="2"]').innerText(),/Event:/);
+  await page.getByRole('button',{name:'Undo',exact:true}).click();
+  assert.match(await reportEditor.locator('[data-report-index="0"]').innerText(),/Event:/);
+  await page.getByRole('button',{name:'Cancel edit',exact:true}).click();
+  await page.getByRole('button',{name:'Edit report preview',exact:true}).click();
+
   await page.getByRole('button',{name:'Edit line 1',exact:true}).click();
   await page.getByRole('textbox',{name:'Wording 1',exact:true}).fill('');
   await page.getByRole('button',{name:'Done',exact:true}).click();

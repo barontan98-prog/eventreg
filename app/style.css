@@ -439,3 +439,24 @@ textarea.report-preview-editor{width:100%;min-height:240px;resize:vertical;white
 .report-library-item{display:flex;align-items:center;gap:5px;border-bottom:1px solid var(--line,#343439);padding:7px 0}.report-library-item label{display:flex;flex:1;flex-direction:row;align-items:flex-start;gap:8px;margin:0;min-width:0}.report-library-item label span{min-width:0;overflow-wrap:anywhere}.report-library-item small{display:block;font-weight:400;color:var(--muted,#a2a2ae);font-size:11px;max-height:32px;overflow:hidden}.report-library-item button{padding:5px 8px}.report-library-item input[type=checkbox]{margin-top:3px}
 @media(max-width:950px){.report-builder-grid{grid-template-columns:1fr}.report-builder aside.report-library{position:static}.report-library-fields{max-height:320px}.report-line-head{flex-wrap:wrap}.report-line-actions{margin-left:auto}}
 .report-save-toolbar{position:sticky;top:64px;z-index:4;background:var(--panel,#151518);border-bottom:1px solid var(--line,#343439);padding:8px 0;margin-bottom:12px}
+
+/* v0.31: multi-line report selection and floating pointer-drag stack */
+.report-line-panel{min-width:0;border:1px solid var(--line,#343439);border-radius:8px;overflow:hidden;background:#111115}
+.report-selection-toolbar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line,#343439)}
+.report-selection-count{color:#b7b0ff;font-size:12px;font-weight:600}.report-selection-toolbar button{padding:5px 9px;font-size:12px}
+.report-line-panel .report-lines{position:relative;padding:9px;max-height:min(70vh,720px);overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#555 #17171d}
+.report-line-panel .report-line{flex:0 0 auto;transition:opacity .18s,transform .18s,background .14s,border-color .14s}
+.report-line-panel .report-line.selected{background:#24243d;border-color:#9189e9}
+.report-line .report-select-line{flex:0 0 16px;width:16px;height:16px;min-width:16px;padding:0;border:1px solid #57576a;border-radius:4px;background:transparent;color:transparent;font-size:11px;line-height:14px;text-align:center}
+.report-line.selected .report-select-line{background:#9189e9;border-color:#9189e9;color:#13131b}
+.report-line-panel .report-grip{touch-action:none;user-select:none}.report-lines-dragging .report-line.selected{opacity:.19;transform:scale(.96);border-style:dashed}
+body.report-stack-moving,body.report-stack-moving *{cursor:grabbing!important;user-select:none!important}
+.report-stack-marker{display:none;position:absolute;left:9px;right:9px;height:3px;background:#a69cff;border-radius:3px;pointer-events:none;z-index:8;box-shadow:0 0 12px #a69cff99}
+.report-stack-marker:before{content:'';position:absolute;left:-2px;top:-3px;width:9px;height:9px;border-radius:50%;background:#d8d3ff}
+.report-stack-ghost{position:fixed;left:0;top:0;z-index:10000;pointer-events:none;width:clamp(180px,38vw,350px);height:82px;will-change:transform;filter:drop-shadow(0 16px 18px #000b)}
+.report-stack-card{position:absolute;top:0;left:0;width:100%;height:52px;border:1px solid #9b94f7;background:#2d2c45;border-radius:8px;padding:10px 12px;display:flex;gap:8px;align-items:center;color:#f4f4f5;font-weight:600}
+.report-stack-back2{top:13px;left:8px;transform:rotate(6deg) scale(.94);opacity:.67}.report-stack-back1{top:7px;left:3px;transform:rotate(3deg) scale(.97);opacity:.88}
+.report-stack-front{box-shadow:0 3px 13px #1119;animation:report-stack-shrink .18s cubic-bezier(.2,.8,.2,1)}.report-stack-title{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px}.report-stack-badge{font-size:11px;white-space:nowrap;background:#a69cff;color:#191727;padding:5px 8px;border-radius:12px}.report-stack-dots{color:#c3bcff;font-size:20px}
+@keyframes report-stack-shrink{from{transform:scale(1.25);opacity:.3}to{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){.report-line-panel .report-line,.report-stack-front{transition:none;animation:none}}
+@media(max-width:950px){.report-line-panel .report-lines{max-height:60vh}}

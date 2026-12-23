@@ -331,3 +331,6 @@ In Workspace Settings → Awards & promotions, choose an existing name, enter it
 
 ### v0.30.1 — Fix award rename screen crash
 Correct the embedded attendance settings category input so that pending structured award renames are not passed to string trimming. No database migration is required.
+
+### v0.31 — Multi-line report editing
+Shift-click selects a range; Ctrl/Command-click toggles separate lines. Drag any selected handle to move the group as a floating stack with a count and insertion indicator. Live tokens and relative line order remain intact, and Undo restores the prior order. Existing report-save permissions are unchanged. No database migration.
