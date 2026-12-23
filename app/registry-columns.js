@@ -21,6 +21,9 @@ export function rosterColumns(event,guests){
    col.set=(r,v)=>({...r,details:{...Object.fromEntries(Object.entries(r.details||{}).filter(([k])=>canonicalField(k)!==canonical)),[f]:v}});
   }
   const orgField=organisationField(f);
+  if(orgField==='Designation'&&org.groups.some(g=>g.designations.length)){
+   col.type='select';col.freeText=r=>!organisationOptions(org,r.details,orgField).length;col.options=r=>[...new Set([...organisationOptions(org,r.details,orgField),...(col.get(r)?[col.get(r)]:[])])].map(v=>({value:v,label:v}));
+  }
   if(org.groups.length&&['UG','Area / Division','Unit'].includes(orgField)&&!controlled){
    col.type='select';if(orgField!=='UG')col.label=organisationLabel(org,orgField);
    col.options=r=>{const options=organisationOptions(org,r.details,orgField),current=String(col.get(r)||'');return [...new Set([...options,...(current?[current]:[])])].map(v=>({value:v,label:v}))};
@@ -38,9 +41,9 @@ export function guestColumns(event,categories,trainees,showInviter=true,showSeat
  if(showSeat)cols.push(column('seat','Seat'));
  const rsvpField=(event.fields||[]).find(f=>canonicalField(f.label)==='RSVP'||canonicalField(f.column)==='RSVP');
  cols.push(column('registry_rsvp','RSVP',{type:'select',normalise:normaliseRSVP,get:r=>{const v=r.registry_rsvp??guestRsvp(event,r);return v==='Not recorded'?'':v},options:r=>[...new Set(['Yes','No',...(!['Yes','No','Not recorded',''].includes(guestRsvp(event,r))?[guestRsvp(event,r)]:[])])].map(v=>({value:v,label:v})),set:(r,v)=>{const field=rsvpField&&(rsvpField.id||rsvpField.label);const equivalent=rsvpField?.options?.find(x=>normaliseRSVP(x)===v);return {...r,registry_rsvp:v,...(field?{details:{...r.details,[field]:equivalent??v}}:{})}}}));
- if(org.groups.length)for(const f of ['UG','Area / Division','Unit']){
+ if(org.groups.length)for(const f of ['UG','Area / Division','Unit',...(org.groups.some(g=>g.designations.length)&&!(event.fields||[]).some(f=>canonicalField(f.label)==='Designation')?['Designation']:[])]){
   const get=r=>r.registry_org?.[f]??catalogValue(r.details,f),details=r=>({...r.details,...r.registry_org});
-  cols.push(column('registry_org:'+f,f==='UG'?'UG':organisationLabel(org,f),{type:'select',get,options:r=>[...new Set([...organisationOptions(org,details(r),f),...(get(r)?[get(r)]:[])])].map(v=>({value:v,label:v})),set:(r,v)=>({...r,registry_org:{...r.registry_org,[f]:v}})}));
+  cols.push(column('registry_org:'+f,f==='UG'?'UG':organisationLabel(org,f),{type:'select',get,freeText:r=>f==='Designation'&&!organisationOptions(org,details(r),f).length,options:r=>[...new Set([...organisationOptions(org,details(r),f),...(get(r)?[get(r)]:[])])].map(v=>({value:v,label:v})),set:(r,v)=>({...r,registry_org:{...r.registry_org,[f]:v}})}));
  }
  for(const f of event.fields||[]){if(f===rsvpField)continue;const key=f.id||f.label,isRSVP=canonicalField(f.label)==='RSVP'||canonicalField(f.column)==='RSVP',opts=(f.options||[]).map(v=>({value:v,label:v}));cols.push(detail(key,f.column||f.label,{listDisplay:isAwardListField(f.label)||isAwardListField(f.column),get:r=>{const v=r.details?.[key]??r.details?.[f.legacyLabel||f.label]??'';return isRSVP&&v?normaliseRSVP(v):v},...(isRSVP?{normalise:normaliseRSVP}:{}),type:isRSVP?'select':f.type==='checkbox'?'multi':['select','radio'].includes(f.type)?'select':'text',required:!!f.required,options:()=>isRSVP?['Yes','No'].map(v=>({value:v,label:v})):opts}));}
  cols.push({...readonly('attendance','Attendance',r=>r.arrived_at?'Present':'Pending'),width:180});
@@ -66,7 +69,7 @@ export function displayCell(c,r){const v=c.get(r);if(c.type==='select')return c.
 export function applyCell(c,r,value){
  if(c.readonly)return r;
  const raw=String(value??'').trim(),v=raw&&c.normalise?c.normalise(raw):raw;
- if(c.type==='select'&&v){const options=c.options(r),match=options.find(o=>String(o.value).toLowerCase()===v.toLowerCase())||options.find(o=>o.label.toLowerCase()===v.toLowerCase());if(!match)throw Error('Invalid '+c.label+': '+v);return c.set(r,match.value);}
+ if(c.type==='select'&&v&&!c.freeText?.(r)){const options=c.options(r),match=options.find(o=>String(o.value).toLowerCase()===v.toLowerCase())||options.find(o=>o.label.toLowerCase()===v.toLowerCase());if(!match)throw Error('Invalid '+c.label+': '+v);return c.set(r,match.value);}
  if(c.type==='multi'&&v){const opts=c.options(r),matches=splitValues(v).map(x=>{const m=opts.find(o=>String(o.value).toLowerCase()===x.toLowerCase()||o.label.toLowerCase()===x.toLowerCase());if(!m)throw Error('Invalid '+c.label+': '+x);return m.value;});return c.set(r,[...new Set(matches)].join(' | '));}
  return c.set(r,v);
 }

@@ -6,7 +6,8 @@ import {accountActor,accountAction} from './accounts';
 import {can,eventAccess,actionPermission,isEventManager,isSuperAdmin,canEditReportPreview,canManageRegistration} from '../../access-model';
 import {validateLayout} from '../../seating-model';
 import {normaliseSettings,reportData,reportPresentation} from '../../sitrep-model';
-import {planAwardRenames,renameSitrep} from '../../award-renames';
+import {organisationChanges,updateOrganisationRows} from '../../organisation-renames';
+import {awardChanges,planAwardRenames,renameSitrep} from '../../award-renames';
 import {catalogOf,awardRosterFields,validateAwardDetails,catalogValue,canonicalField,findCorps} from '../../awards-model';
 import {workspacePreset,validateWorkspaceConfig,workspaceConfig,qrToolsEnabled} from '../../workspace-config';
 import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,activeGuest,participantFields,participantToken,isAwardeeEvent,requiredVerificationFields} from '../../attendance-config';
@@ -22,7 +23,7 @@ const equal=(a,b)=>{if(!a||!b)return false;const x=Buffer.from(a),y=Buffer.from(
 const ok=(r)=>{if(r.error)throw Error(r.error.message);return r.data};
 const fail=(message,status=400)=>Response.json({error:message},{status});
 const safeEvent=e=>({id:e.id,name:e.name,venue:e.venue,event_date:e.event_date,fields:e.fields,quota:e.quota,public_open:e.public_open,trainee_open:e.trainee_open,inviter_label:e.inviter_label,organisation_mode:e.organisation_mode,qr_codes_enabled:workspaceConfig(e).features.qrCodes});
-const registryDetails=(g,entry,e)=>{if(g.registry_rsvp!==undefined){const v=normaliseRSVP(g.registry_rsvp);if(!['Yes','No','Not recorded'].includes(v))throw Error('RSVP must be Yes or No');entry.details.RSVP=v==='Not recorded'?'':v;}if(e.workspace_config?.modules?.includes('Organisation Lists')&&g.registry_org&&typeof g.registry_org==='object'){for(const k of ['UG','Area / Division','Unit'])if(Object.hasOwn(g.registry_org,k))entry.details[k]=str(g.registry_org[k],160);}return entry;};
+const registryDetails=(g,entry,e)=>{if(g.registry_rsvp!==undefined){const v=normaliseRSVP(g.registry_rsvp);if(!['Yes','No','Not recorded'].includes(v))throw Error('RSVP must be Yes or No');entry.details.RSVP=v==='Not recorded'?'':v;}if(e.workspace_config?.modules?.includes('Organisation Lists')&&g.registry_org&&typeof g.registry_org==='object'){for(const k of ['UG','Area / Division','Unit','Designation'])if(Object.hasOwn(g.registry_org,k))entry.details[k]=str(g.registry_org[k],160);}return entry;};
 const guestInput=(g,e,category)=>{const name=str(g.name);if(!name)throw Error('Guest name required');if(!e.categories.includes(category))throw Error('Invalid category');if(e.organisation_mode==='required'&&!str(g.organisation))throw Error('Organisation is required');const details={};for(const f of e.fields||[]){const v=str(g.details?.[f.id||f.label]??g.details?.[f.legacyLabel||f.label],500);if(f.required&&!v)throw Error(f.label+' is required');if(v&&['select','radio','checkbox'].includes(f.type)){const values=f.type==='checkbox'?v.split(' | '):[v];if(values.some(x=>!(f.options||[]).includes(x)))throw Error('Invalid option for '+f.label)}if(v&&f.type==='email'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v))throw Error(f.label+' must be a valid email');if(v&&f.type==='tel'&&!/^[+0-9() .-]{5,40}$/.test(v))throw Error(f.label+' must be a valid phone number');if(v&&f.type==='number'&&!Number.isFinite(Number(v)))throw Error(f.label+' must be a number');details[f.id||f.label]=v}return {event_id:e.id,name,category,organisation:e.organisation_mode==='hidden'?'':str(g.organisation),seat:str(g.seat,40),details}};
 async function all(db,table,eid){let rows=[];for(let i=0;;i+=500){const r=ok(await db.from(table).select('*').eq('event_id',eid).order('id').range(i,i+499));rows.push(...r);if(r.length<500)return rows}}
 export async function POST(req){const audit={};let response=await handle(req,audit);if(audit.actor&&!isEventManager(audit.actor)&&response.ok&&['saveGuest','edit','import'].includes(audit.action)){const value=await response.json(),strip=v=>{if(!v||typeof v!=='object')return v;const {token,...rest}=v;return rest};response=Response.json(Array.isArray(value)?value.map(strip):strip(value));}if(audit.actor&&!isEventManager(audit.actor)&&response.ok&&['settings','rosterFields','attendanceMapping'].includes(audit.action)){const {seating_layout,...value}=await response.json();response=Response.json(value);}if(audit.actor&&response.ok&&audit.write){try{let outcome='accepted',target=audit.target,event=audit.event;if(['scan','manual','counterScan','undoAttendance','usherMark','create'].includes(audit.action)){const r=await response.clone().json();if(['scan','manual','counterScan'].includes(audit.action)){outcome=r.status||outcome;target=r.guest?.id||target;}else if(audit.action==='undoAttendance')outcome=r.undone?'undone':'not_changed';else if(audit.action==='usherMark')outcome=r.guest?.seated_at?'seated':'not_seated';else if(audit.action==='create')event=r.id||event;}await audit.db.from('eventreg_user_activity').insert({actor_id:audit.actor.id,actor_name:audit.actor.name,event_id:uuid.test(event||'')?event:null,action:audit.action,outcome,target_id:uuid.test(target||'')?target:null});}catch{}}response.headers.set('Cache-Control','no-store');return response;}
@@ -51,6 +52,7 @@ async function handle(req,audit){try{
  const e=ok(await db.from('events').select(a==='counterSession'&&b.pulse===true?'id,workspace_config,inviter_label,attendance_config,categories,roster_fields,allow_station_links':'*').eq('id',b.event).single());
  if(a==='workspaceSave'){
   if(!admin)return fail('Event Coordinator only',403);
+  if(b.baseline&&JSON.stringify(validateWorkspaceConfig(b.baseline,e))!==JSON.stringify(workspaceConfig(e)))throw Error('Workspace settings changed. Refresh before editing.');
   const title=b.inviterLabel===undefined?e.inviter_label:str(b.inviterLabel,40);
   if(b.inviterLabel!==undefined&&!['Trainee','Awardee',e.inviter_label].includes(title))throw Error('Invalid participant type');
   const config=validateWorkspaceConfig(b.config,{...e,inviter_label:title}),patch={workspace_config:{...config,...(e.workspace_config?.queueCardManifest?{queueCardManifest:e.workspace_config.queueCardManifest}:{})}};
@@ -70,14 +72,35 @@ async function handle(req,audit){try{
   if(config.awardCatalog.enabled){patch.roster_fields=awardRosterFields(patch.roster_fields||e.roster_fields||[]);if(patch.roster_fields.length>30)throw Error('Maximum of 30 nominal roll fields');}
   if(config.modules.includes('Organisation Lists')){patch.roster_fields=organisationRosterFields(patch.roster_fields||e.roster_fields||[]);if(patch.roster_fields.length>30)throw Error('Maximum of 30 nominal roll fields');}
   if(b.categories!==undefined){if(!Array.isArray(b.categories))throw Error('Invalid guest categories');const ac=patch.attendance_config||attendanceConfig(e);patch.categories=[...new Set([...b.categories.map(x=>str(x,80)).filter(Boolean),...ac.groups.flatMap(g=>g.categories)])];if(!patch.categories.length||patch.categories.length>40)throw Error('Provide 1–40 categories');const removed=(e.categories||[]).filter(c=>!patch.categories.includes(c));if(removed.length){const guests=await all(db,'guests',e.id);if(guests.some(g=>removed.includes(g.category)))throw Error('Cannot remove a category used by existing guests. Reassign their categories first.');const counters=await all(db,'registration_counters',e.id);if(counters.some(c=>(c.categories||[]).some(x=>removed.includes(x))))throw Error('Cannot remove a category assigned to a counter. Update the counter first.');}const fallback=patch.categories.filter(c=>guestGroup(ac,c)?.fallback);for(const k of ['invited_category','self_category']){if(!patch.categories.includes(e[k])||fallback.length&&!fallback.includes(e[k]))patch[k]=fallback[0]||null;} }
-  const previous=catalogOf(e),changes=b.awardRenames??[];
-  if(!Array.isArray(changes))throw Error('Invalid award renames');
+  const previous=catalogOf(e),infer=b.autoMatch!==false;
+  if(!Array.isArray(b.awardRenames??[]))throw Error('Invalid award renames');
+  const changes=awardChanges(previous,config.awardCatalog,b.awardRenames??[],infer);
+  const groups=config.organisationLists.groups;
+  if(groups.some(g=>g.designations.length)&&!patch.roster_fields?.some(f=>canonicalField(f)==='Designation')){
+   const fields=patch.roster_fields||e.roster_fields||[];
+   if(!fields.some(f=>canonicalField(f)==='Designation'))patch.roster_fields=[...fields,'Designation'];
+   if(patch.roster_fields?.length>30)throw Error('Maximum of 30 nominal roll fields');
+  }
+  const org=organisationChanges(workspaceConfig(e).organisationLists,config.organisationLists,b.replacements??[],infer);
   let saved;
-  if(JSON.stringify(previous)!==JSON.stringify(config.awardCatalog)||changes.length){
+  if(JSON.stringify(previous)!==JSON.stringify(config.awardCatalog)||changes.length||org.length){
    const plan=planAwardRenames(previous,config.awardCatalog,changes,await all(db,'trainees',e.id));
    if(plan.steps.length)patch.sitrep_settings=renameSitrep(patch.sitrep_settings||e.sitrep_settings,plan.steps);
-   // The workspace and every changed assignment commit together or not at all.
-   saved=ok(await db.rpc('eventreg_save_award_workspace',{eid:e.id,expected_config:e.workspace_config??null,expected_sitrep:e.sitrep_settings??null,patch,roster:plan.rows}));
+   const args={eid:e.id,expected_config:e.workspace_config??null,expected_sitrep:e.sitrep_settings??null,patch,roster:plan.rows};
+   if(org.length){
+    updateOrganisationRows(plan.rows,org,groups);
+    const guests=await all(db,'guests',e.id);
+    args.guest_rows=updateOrganisationRows(guests.map(g=>({id:g.id,before:g.details??null,after:{...g.details},changed:false})),org,groups);
+   }
+   const count=plan.rows.filter(r=>r.changed).length,guestCount=args.guest_rows?.filter(r=>r.changed).length||0;
+   if(plan.steps.length||org.length||b.review){
+    const review=createHash('sha256').update(JSON.stringify(args)).digest('hex');
+    if(b.review!==review){
+     audit.write=false;
+     return Response.json({review,count,guestCount,changes:[...plan.steps,...org]});
+    }
+   }
+   saved=ok(await db.rpc(org.length?'eventreg_save_lists':'eventreg_save_award_workspace',args));
   }else {saved=ok(await db.rpc('eventreg_save_workspace',{eid:e.id,expected_config:e.workspace_config??null,expected_sitrep:e.sitrep_settings??null,patch}));if(!saved)throw Error('Workspace changed. Refresh and save again.');}
   const {seating_layout,...rest}=saved;return Response.json(rest);
  }

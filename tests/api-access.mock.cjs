@@ -9,7 +9,7 @@ const tables={events:[ev(A),ev(B)],eventreg_users:Object.entries(roleIds).map(([
 tables.eventreg_coordinator_events=[{user_id:roleIds.coordinator,event_id:A}];
 let mutations=[];
 class Query{constructor(t){this.table=t;this.filters=[];this.cols='*';this.op='select'}select(cols='*',opts={}){this.cols=cols;this.opts=opts;return this}eq(k,v){if(k==='workspace_config'&&String(v).length>8000)throw Error('Warp: Request headers too large');this.filters.push(x=>x[k]===v||(k==='workspace_config'&&JSON.stringify(x[k])===v));return this}in(k,vs){this.filters.push(x=>vs.includes(x[k]));return this}order(){return this}range(i,j){this.start=i;this.end=j;return this}limit(n){this.start=0;this.end=n-1;return this}update(v){this.op='update';this.value=v;return this}insert(v){this.op='insert';this.value=v;return this}delete(){this.op='delete';return this}maybeSingle(){this.singleMode='maybe';return this}single(){this.singleMode='single';return this}then(resolve,reject){try{let rows=(tables[this.table]||[]).filter(r=>this.filters.every(f=>f(r)));if(this.op==='update'){mutations.push([this.table,'update']);rows.forEach(r=>Object.assign(r,this.value))}if(this.op==='insert'){mutations.push([this.table,'insert']);if(this.table==='eventreg_users')this.value={managed_counter:false,...this.value};if(this.table==='registration_counters')this.value={id:require('node:crypto').randomUUID(),archived:false,desk_revision:0,desk_state:{},...this.value};if(this.table==='events'){this.value={...ev(require('node:crypto').randomUUID()),...this.value};if(this.value.created_by_coordinator)tables.eventreg_coordinator_events.push({user_id:this.value.created_by_coordinator,event_id:this.value.id})}rows=[this.value];tables[this.table].push(this.value)}if(this.op==='delete'){mutations.push([this.table,'delete']);tables[this.table]=tables[this.table].filter(r=>!rows.includes(r))}let out=rows.slice(this.start||0,this.end===undefined?undefined:this.end+1).map(x=>this.cols==='*'?{...x}:Object.fromEntries(this.cols.split(',').map(k=>[k,x[k]])));resolve({data:this.singleMode?out[0]||null:out,count:rows.length,error:null})}catch(e){reject(e)}}}
-const db={from:t=>new Query(t),auth:{getUser:async jwt=>({data:{user:tokenUsers.has(jwt)?{id:tokenUsers.get(jwt)}:null},error:tokenUsers.has(jwt)?null:{message:'invalid'}})},rpc:async(name,args)=>{mutations.push(['rpc',name,args]);if(name==='eventreg_save_workspace'){const event=tables.events.find(e=>e.id===args.eid);if(!event||JSON.stringify(event.workspace_config??null)!==JSON.stringify(args.expected_config)||JSON.stringify(event.sitrep_settings??null)!==JSON.stringify(args.expected_sitrep))return {data:null,error:null};Object.assign(event,args.patch);return {data:{...event},error:null};}if(name==='eventreg_save_award_workspace'){const event=tables.events.find(e=>e.id===args.eid);for(const row of args.roster){const t=tables.trainees.find(t=>t.id===row.id&&t.event_id===args.eid);if(row.changed)t.details=row.after;}Object.assign(event,args.patch);return {data:{...event},error:null};}if(name==='eventreg_assign_coordinator_events'){if(!tables.eventreg_users.some(u=>u.id===args.uid&&u.role==='coordinator'))return {error:{message:'Select an Event Coordinator'}};if(args.eids.some(id=>!tables.events.some(e=>e.id===id)))return {error:{message:'Invalid event'}};tables.eventreg_coordinator_events=tables.eventreg_coordinator_events.filter(r=>r.user_id!==args.uid).concat(args.eids.map(event_id=>({user_id:args.uid,event_id})));}return {data:{status:'success'},error:null}}};
+const db={from:t=>new Query(t),auth:{getUser:async jwt=>({data:{user:tokenUsers.has(jwt)?{id:tokenUsers.get(jwt)}:null},error:tokenUsers.has(jwt)?null:{message:'invalid'}})},rpc:async(name,args)=>{mutations.push(['rpc',name,args]);if(name==='eventreg_save_workspace'){const event=tables.events.find(e=>e.id===args.eid);if(!event||JSON.stringify(event.workspace_config??null)!==JSON.stringify(args.expected_config)||JSON.stringify(event.sitrep_settings??null)!==JSON.stringify(args.expected_sitrep))return {data:null,error:null};Object.assign(event,args.patch);return {data:{...event},error:null};}if(name==='eventreg_save_award_workspace'||name==='eventreg_save_lists'){for(const r of args.guest_rows||[])if(r.changed)tables.guests.find(g=>g.id===r.id&&g.event_id===args.eid).details=r.after;const event=tables.events.find(e=>e.id===args.eid);for(const row of args.roster){const t=tables.trainees.find(t=>t.id===row.id&&t.event_id===args.eid);if(row.changed)t.details=row.after;}Object.assign(event,args.patch);return {data:{...event},error:null};}if(name==='eventreg_assign_coordinator_events'){if(!tables.eventreg_users.some(u=>u.id===args.uid&&u.role==='coordinator'))return {error:{message:'Select an Event Coordinator'}};if(args.eids.some(id=>!tables.events.some(e=>e.id===id)))return {error:{message:'Invalid event'}};tables.eventreg_coordinator_events=tables.eventreg_coordinator_events.filter(r=>r.user_id!==args.uid).concat(args.eids.map(event_id=>({user_id:args.uid,event_id})));}return {data:{status:'success'},error:null}}};
 // In-memory Supabase Auth double for email-free account provisioning and login.
 const authPasswords=new Map(tables.eventreg_users.map(u=>[u.email,'Legacy-password-123']));
 const authCreated=[];
@@ -249,6 +249,37 @@ await check('v0.32.1 large queue manifests save and re-sync via POST without URL
   const res=await stage(new Request('https://test/api/stage',{method:'POST',headers:{'x-eventreg-key':key('super_admin'),'content-type':'application/json'},body:JSON.stringify({action:'syncQueueCards',event:A,ceremony:'test',cards:[]})}));
   assert.equal(res.status,200);assert.equal((await res.json()).count,0);assert(event.workspace_config.features.queueCards);
  }finally{Object.keys(event).forEach(k=>delete event[k]);Object.assign(event,old)}
+});
+await check('v0.34 preview, stale review, atomic cross-roll save and event isolation',async()=>{
+ const workspace=load(path.join(root,'app/workspace-config.js'));
+ const event=tables.events.find(e=>e.id===A),old=structuredClone(event);
+ const config=workspace.workspacePreset('htc');
+ config.modules.push('Organisation Lists');
+ config.organisationLists={groups:[{name:'NCDCC',areaLabel:'Division',unitLabel:'Unit',areas:[{name:'3',units:['Old School']}],designations:['HO']}]};
+ const manifest={cards:[{serial:4}]};
+ event.workspace_config={...config,queueCardManifest:manifest};
+ const t={id:'test-roll',event_id:A,arrived_at:'now',details:{UG:'NCDCC',Division:'3',Designation:'HO',Unit:'Old School',Awards:'5 YEARS'}};
+ const g={id:'test-guest',event_id:A,details:{UG:'NCDCC',Rank:'HO',other:'ok'}};
+ const other={...g,event_id:B,id:'other',details:{...g.details}};
+ tables.trainees.push(t);tables.guests.push(g,other);
+ try{
+  const updated=structuredClone(config),group=updated.organisationLists.groups[0];
+  group.areas=[{name:'3RD',units:['New School']}];group.designations=['Officer'];
+  const awards=updated.awardCatalog.corps.find(c=>c.name==='NCDCC').awards;
+  awards[awards.indexOf('5 YEARS')]='Five years';
+  const payload={config:updated,baseline:workspace.workspaceConfig(event)};
+  assert.equal((await invoke('workspaceSave','registration_ic',payload)).status,403);
+  const preview=await invoke('workspaceSave','coordinator',payload);
+  assert.equal(preview.status,200,JSON.stringify(preview.body));assert.equal(preview.body.count,1);assert.equal(preview.body.guestCount,1);
+  assert.equal(t.details.Division,'3');assert.equal(g.details.Rank,'HO');
+  g.details.other='new';
+  const retry=await invoke('workspaceSave','coordinator',{...payload,review:preview.body.review});
+  assert.ok(retry.body.review&&retry.body.review!==preview.body.review);assert.equal(t.details.Division,'3');
+  const saved=await invoke('workspaceSave','super_admin',{...payload,review:retry.body.review});
+  assert.equal(saved.status,200);assert.deepEqual(saved.body.workspace_config.queueCardManifest,manifest);
+  assert.deepEqual(t.details,{UG:'NCDCC',Division:'3RD',Designation:'Officer',Unit:'New School',Awards:'Five years'});
+  assert.equal(t.arrived_at,'now');assert.deepEqual(g.details,{UG:'NCDCC',Rank:'Officer',other:'new'});assert.equal(other.details.Rank,'HO');
+ }finally{tables.trainees.pop();tables.guests.splice(-2);Object.keys(event).forEach(k=>delete event[k]);Object.assign(event,old)}
 });
 await check('v0.27 named IC counter assignment is event-scoped, no generic account or link',async()=>{
  const made=await invoke('counterSave','coordinator',{name:'REGISTRATION IC',personnel:'Test',status:'Open',categories:[]});assert.equal(made.status,200);const cid=made.body.counter.id;

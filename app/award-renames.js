@@ -50,3 +50,24 @@ export function renameSitrep(settings,steps){
  if(settings.reportFormats)out.reportFormats=Object.fromEntries(Object.entries(settings.reportFormats).map(([type,format])=>[type,steps.reduce((f,s)=>f.replace(/\{\{([^{}]+)\}\}/g,(token,id)=>{const parts=id.split(':');if(parts.length!==4||parts[0]!=='corps')return token;const team=parts[2]==='team',index=team?3:2;try{if(key(decodeURIComponent(parts[1]))===key(s.corps)&&key(decodeURIComponent(parts[index]))===key(s.from)&&team===(s.kind==='teams')){parts[index]=encodeURIComponent(s.to);return '{{'+parts.join(':')+'}}'}}catch{}return token}),format)]));
  return out;
 }
+
+// Direct edits to a bulk list can also be reviewed as a single rename.
+export function awardChanges(previous,next,explicit,infer=true){
+ if(!infer||!previous.enabled||!next.enabled)return explicit;
+ const current=explicit.reduce(applyCatalogRename,previous),changes=[...explicit];
+ for(const group of current.corps){
+  const target=findCorps(next,group.name);
+  if(!target)continue;
+  for(const kind of Object.keys(renameKinds)){
+   const old=group[kind],values=target[kind];
+   const removed=old.filter(v=>!values.some(w=>key(v)===key(w)));
+   const added=values.filter(v=>!old.some(w=>key(v)===key(w)));
+   for(const from of old){
+    const to=values.find(v=>key(v)===key(from)&&v!==from)||
+      (removed.length===1&&added.length===1&&removed[0]===from?added[0]:null);
+    if(to)changes.push({corps:group.name,kind,from,to});
+   }
+  }
+ }
+ return changes;
+}

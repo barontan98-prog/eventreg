@@ -25,7 +25,7 @@ export function workspaceConfig(event={}){
  return workspacePreset();
 }
 export const moduleName=(id,event)=>workspaceConfig(event).labels[id]||defaultModuleName(id,event);
-export const visibleModules=(event,hasPermission)=>workspaceConfig(event).modules.filter(m=>hasPermission(m)&&(m!=='E-Ticket Readiness Check'||qrToolsEnabled(event)));
+export const visibleModules=(event,hasPermission)=>workspaceConfig(event).modules.filter(m=>m!=='Organisation Lists'&&hasPermission(m)&&(m!=='E-Ticket Readiness Check'||qrToolsEnabled(event)));
 
 export const eventFeatures=event=>workspaceConfig(event).features;
 export const qrToolsEnabled=event=>eventFeatures(event).qrCodes&&workspaceConfig(event).modules.includes('QR Generator');
