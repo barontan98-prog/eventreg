@@ -328,3 +328,6 @@ Award, promotion, team award and team representative cells now display each save
 
 ### v0.30 — Rename awards without re-entering nominal rolls
 In Workspace Settings → Awards & promotions, choose an existing name, enter its replacement, click Rename, then Save workspace. Renaming is event- and corps-specific and updates individual awards, promotions, team awards and team representatives in the nominal roll. Apply migration_v0.30.sql before deployment. Catalog and assignments save atomically; attendance and linked guests are unchanged.
+
+### v0.30.1 — Fix award rename screen crash
+Correct the embedded attendance settings category input so that pending structured award renames are not passed to string trimming. No database migration is required.
