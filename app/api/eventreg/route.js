@@ -6,6 +6,7 @@ import {accountActor,accountAction} from './accounts';
 import {can,eventAccess,actionPermission,isEventManager,isSuperAdmin,canEditReportPreview,canManageRegistration} from '../../access-model';
 import {validateLayout} from '../../seating-model';
 import {normaliseSettings,reportData,reportPresentation} from '../../sitrep-model';
+import {planAwardRenames,renameSitrep} from '../../award-renames';
 import {catalogOf,awardRosterFields,validateAwardDetails,catalogValue,canonicalField,findCorps} from '../../awards-model';
 import {workspacePreset,validateWorkspaceConfig,workspaceConfig,qrToolsEnabled} from '../../workspace-config';
 import {attendanceConfig,attendancePreset,validateAttendanceConfig,guestGroup,activeGuest,participantFields,participantToken,isAwardeeEvent,requiredVerificationFields} from '../../attendance-config';
@@ -68,7 +69,15 @@ async function handle(req,audit){try{
   if(config.awardCatalog.enabled){patch.roster_fields=awardRosterFields(patch.roster_fields||e.roster_fields||[]);if(patch.roster_fields.length>30)throw Error('Maximum of 30 nominal roll fields');}
   if(config.modules.includes('Organisation Lists')){patch.roster_fields=organisationRosterFields(patch.roster_fields||e.roster_fields||[]);if(patch.roster_fields.length>30)throw Error('Maximum of 30 nominal roll fields');}
   if(b.categories!==undefined){if(!Array.isArray(b.categories))throw Error('Invalid guest categories');const ac=patch.attendance_config||attendanceConfig(e);patch.categories=[...new Set([...b.categories.map(x=>str(x,80)).filter(Boolean),...ac.groups.flatMap(g=>g.categories)])];if(!patch.categories.length||patch.categories.length>40)throw Error('Provide 1–40 categories');const removed=(e.categories||[]).filter(c=>!patch.categories.includes(c));if(removed.length){const guests=await all(db,'guests',e.id);if(guests.some(g=>removed.includes(g.category)))throw Error('Cannot remove a category used by existing guests. Reassign their categories first.');const counters=await all(db,'registration_counters',e.id);if(counters.some(c=>(c.categories||[]).some(x=>removed.includes(x))))throw Error('Cannot remove a category assigned to a counter. Update the counter first.');}const fallback=patch.categories.filter(c=>guestGroup(ac,c)?.fallback);for(const k of ['invited_category','self_category']){if(!patch.categories.includes(e[k])||fallback.length&&!fallback.includes(e[k]))patch[k]=fallback[0]||null;} }
-  const saved=ok(await db.from('events').update(patch).eq('id',e.id).select().single());
+  const previous=catalogOf(e),changes=b.awardRenames??[];
+  if(!Array.isArray(changes))throw Error('Invalid award renames');
+  let saved;
+  if(JSON.stringify(previous)!==JSON.stringify(config.awardCatalog)||changes.length){
+   const plan=planAwardRenames(previous,config.awardCatalog,changes,await all(db,'trainees',e.id));
+   if(plan.steps.length)patch.sitrep_settings=renameSitrep(patch.sitrep_settings||e.sitrep_settings,plan.steps);
+   // The workspace and every changed assignment commit together or not at all.
+   saved=ok(await db.rpc('eventreg_save_award_workspace',{eid:e.id,expected_config:e.workspace_config??null,expected_sitrep:e.sitrep_settings??null,patch,roster:plan.rows}));
+  }else saved=ok(await db.from('events').update(patch).eq('id',e.id).select().single());
   const {seating_layout,...rest}=saved;return Response.json(rest);
  }
 

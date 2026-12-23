@@ -325,3 +325,6 @@ Award, promotion, team award and team representative cells now display each save
 - Attendance SITREP now aligns Present, Expected, Outstanding and Percentage across all enabled check-in groups. Percentages use actual present / expected figures (one decimal place); groups with zero expected attendees display an em dash.
 - Removes the redundant Attendance by Check-in Group table from admin and scoped staff SITREP views; registration category tables and the Event Overview remain unchanged.
 - The default live report and summary export include the new metrics, while existing saved custom report format keys remain compatible. No database migration.
+
+### v0.30 — Rename awards without re-entering nominal rolls
+In Workspace Settings → Awards & promotions, choose an existing name, enter its replacement, click Rename, then Save workspace. Renaming is event- and corps-specific and updates individual awards, promotions, team awards and team representatives in the nominal roll. Apply migration_v0.30.sql before deployment. Catalog and assignments save atomically; attendance and linked guests are unchanged.
