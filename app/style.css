@@ -460,3 +460,7 @@ body.report-stack-moving,body.report-stack-moving *{cursor:grabbing!important;us
 @keyframes report-stack-shrink{from{transform:scale(1.25);opacity:.3}to{transform:scale(1);opacity:1}}
 @media(prefers-reduced-motion:reduce){.report-line-panel .report-line,.report-stack-front{transition:none;animation:none}}
 @media(max-width:950px){.report-line-panel .report-lines{max-height:60vh}}
+
+.desk-queue-serial{display:flex;flex-direction:column;gap:6px;margin:12px 0;padding:16px;border:1px solid #41434d;background:#22232a;border-radius:8px}
+.desk-queue-serial strong{font-size:clamp(1.6rem,3vw,2.3rem);font-weight:700;letter-spacing:.04em;color:#e8e9f0}
+.desk-queue-serial span,.desk-queue-serial small{color:#b7b8c5}

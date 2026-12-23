@@ -1,3 +1,6 @@
+import {createHash} from 'node:crypto'
+import {validateManifest,cardDifferences} from '../../queue-card-model'
+import {rosterAttendance} from '../../attendance-model'
 import {createClient} from '@supabase/supabase-js'
 import {accountActor} from '../eventreg/accounts'
 import {eventAccess,isEventManager,isSuperAdmin} from '../../access-model'
@@ -27,17 +30,33 @@ export async function POST(req){
   const db=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SERVICE_ROLE_KEY,{auth:{persistSession:false}})
   const actor=await accountActor(db,token)
   if(!actor?.active||actor.must_change_password||!isEventManager(actor))return fail('A current EventReg Super Admin or Event Coordinator account is required.',403)
-  const {action,event,selected}=await req.json()
+  const {action,event,selected,cards,ceremony}=await req.json()
   if(action==='events'){
-   let q=db.from('events').select('id,name').order('created_at',{ascending:false})
+   let q=db.from('events').select('id,name,workspace_config').order('created_at',{ascending:false})
    if(!isSuperAdmin(actor)){
     if(!actor.event_ids?.length)return reply([])
     q=q.in('id',actor.event_ids)
    }
-   return reply(ok(await q).filter(e=>eventAccess(actor,e.id)))
+   return reply(ok(await q).filter(e=>eventAccess(actor,e.id)).map(e=>({id:e.id,name:e.name,queueCeremony:e.workspace_config?.queueCardManifest?.ceremony||null})))
   }
   if(!event||!eventAccess(actor,event))return fail('No access to this event.',403)
-  const e=ok(await db.from('events').select('id,name,workspace_config').eq('id',event).single())
+  const e=ok(await db.from('events').select('id,name,workspace_config,inviter_label,roster_fields').eq('id',event).single())
+  if(action==='syncQueueCards'){
+   if(e.inviter_label!=='Awardee')return fail('Queue cards require an awardee event.')
+   if(typeof ceremony!=='string'||!ceremony.trim()||ceremony.length>200)return fail('Missing Stage Management ceremony identifier.')
+   const roster=[]
+   for(let i=0;;i+=500){
+    const page=ok(await db.from('trainees').select('id,name,details').eq('event_id',event).order('id').range(i,i+499))
+    roster.push(...page);if(page.length<500)break
+   }
+   let manifest;try{manifest=Array.isArray(cards)&&cards.length===0&&e.workspace_config?.queueCardManifest?.ceremony===ceremony?[]:validateManifest(event,cards,roster,v=>createHash('sha256').update(v).digest('hex'))}catch(err){return fail(err.message)}
+   const byID=new Map(roster.map(t=>[t.id,rosterAttendance(t,e)]))
+   const mismatches=manifest.filter(card=>cardDifferences(byID.get(card.id),card).length).length
+   const cfg={...e.workspace_config,queueCardManifest:{ceremony,syncedAt:new Date().toISOString(),cards:manifest}}
+   const updated=ok(await db.from('events').update({workspace_config:cfg}).eq('id',event).eq('workspace_config',JSON.stringify(e.workspace_config)).select('id').maybeSingle())
+   if(!updated)return fail('Workspace changed. Reopen the sync and try again.',409)
+   return reply({count:manifest.length,mismatches})
+  }
   if(!catalogOf(e).enabled)return fail('Enable and configure the awards catalogue for this event first.')
   const menu=options(e)
   if(action==='catalogue')return reply(menu)

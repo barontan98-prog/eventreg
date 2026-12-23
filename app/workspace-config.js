@@ -12,13 +12,13 @@ export function workspacePreset(type='custom'){
  if(!knownTypes.has(type))throw Error('Invalid event type');
  const standard=workspaceModules.filter(x=>x!=='Organisation Lists');
  const modules=type==='cltc'||type==='otc'?standard.filter(x=>!['E-Ticket Readiness Check','Seating Management'].includes(x)):[...standard];
- return {version:1,type,modules,labels:{},organisationLists:{groups:[]},awardCatalog:type==='htc'?awardPreset():{enabled:false,corps:[]},features:{qrCodes:true,guestAllocations:true}};
+ return {version:1,type,modules,labels:{},organisationLists:{groups:[]},awardCatalog:type==='htc'?awardPreset():{enabled:false,corps:[]},features:{qrCodes:true,guestAllocations:true,queueCards:false}};
 }
 export function validateWorkspaceConfig(v,event={}){
  if(!v||!knownTypes.has(v.type)||!Array.isArray(v.modules)||v.modules.length>workspaceModules.length||v.modules.some(m=>!workspaceModules.includes(m))||new Set(v.modules).size!==v.modules.length||!v.modules.includes('Overview'))throw Error('Invalid workspace modules. Event Overview must remain enabled.');
  const labels={};if(v.labels&&typeof v.labels==='object'&&!Array.isArray(v.labels)){for(const m of workspaceModules){if(typeof v.labels[m]==='string'){const val=v.labels[m].trim();if(val.length>60)throw Error('Module names must be 60 characters or fewer');if(val)labels[m]=val;}}}
  const organisationLists=validateOrganisations(v.organisationLists);const names=v.modules.map(m=>(labels[m]||defaultModuleName(m,{...event,workspace_config:{organisationLists}})).toLowerCase());const reserved=['workspace settings','user management','role & permissions','my account','sign out','delete event'];if(new Set(names).size!==names.length||names.some(n=>reserved.includes(n)))throw Error('Visible module names must be unique and cannot use reserved system names');
- return {version:1,type:v.type,organisationLists,awardCatalog:validateCatalog(v.awardCatalog),features:{qrCodes:v.features?.qrCodes!==false,guestAllocations:v.features?.guestAllocations!==false},modules:['Overview',...v.modules.filter(m=>m!=='Overview')],labels};
+ return {version:1,type:v.type,organisationLists,awardCatalog:validateCatalog(v.awardCatalog),features:{qrCodes:v.features?.qrCodes!==false,guestAllocations:v.features?.guestAllocations!==false,queueCards:v.features?.queueCards===true},modules:['Overview',...v.modules.filter(m=>m!=='Overview')],labels};
 }
 export function workspaceConfig(event={}){
  if(event?.workspace_config?.version===1){try{return validateWorkspaceConfig(event.workspace_config,event)}catch{}}
@@ -29,3 +29,4 @@ export const visibleModules=(event,hasPermission)=>workspaceConfig(event).module
 
 export const eventFeatures=event=>workspaceConfig(event).features;
 export const qrToolsEnabled=event=>eventFeatures(event).qrCodes&&workspaceConfig(event).modules.includes('QR Generator');
+

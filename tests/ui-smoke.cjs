@@ -24,7 +24,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   });
   await page.goto(process.env.APP_URL||'http://localhost:3010');
   await page.getByRole('heading',{name:'Sign In'}).waitFor();
-  await page.getByText('v0.31',{exact:true}).waitFor();
+  await page.getByText('v0.32',{exact:true}).waitFor();
   await page.locator('.entry-preview').waitFor();
   const intro=await page.locator('.entry-intro').boundingBox(),auth=await page.locator('.entry-auth').boundingBox();
   assert(intro.x+intro.width<=auth.x,'Desktop intro and login should be side-by-side');
@@ -52,7 +52,7 @@ const scopedUser={id:'coordinator-test',name:'Scoped Coordinator',username:'scop
   assert.equal(await page.locator('.overview-metrics strong').nth(1).textContent(),'1');
   if(process.env.UI_SCREENSHOTS)await page.screenshot({path:process.env.UI_SCREENSHOTS+'/overview.png',fullPage:true});
   const initialNav=page.getByRole('navigation',{name:'Workspace'});
-  await page.locator('.workspace-sidebar').getByText('v0.31',{exact:true}).waitFor();
+  await page.locator('.workspace-sidebar').getByText('v0.32',{exact:true}).waitFor();
   await initialNav.getByRole('button',{name:'User Management',exact:true}).click();
   await page.getByRole('heading',{name:'User Management',exact:true,level:2}).waitFor();
   await page.getByRole('button',{name:'+ Add user',exact:true}).click();

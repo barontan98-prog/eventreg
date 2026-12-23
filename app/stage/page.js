@@ -32,6 +32,17 @@ export default function Stage(){
  return <AccountGate render={(session,logout)=><Picker key={session.key} session={session} logout={logout}/>}/>
 }
 function Picker({session,logout}){
+ const [sync,setSync]=useState(false),[manifest,setManifest]=useState(null)
+ useEffect(()=>{
+  if(new URLSearchParams(location.search).get('mode')!=='queue-sync')return
+  setSync(true)
+  const parent=window.opener
+  if(!parent)return
+  function receive(e){if(e.source===parent&&e.origin===stage&&e.data?.type==='queue-sync-data')setManifest(e.data.payload)}
+  window.addEventListener('message',receive)
+  parent.postMessage({type:'queue-sync-ready'},stage)
+  return()=>window.removeEventListener('message',receive)
+ },[])
  const [events,setEvents]=useState([]),[event,setEvent]=useState(''),[menu,setMenu]=useState([]),[selected,select]=useState([]),[busy,setBusy]=useState(true),[msg,say]=useState('')
  async function request(action,data={}){
   const res=await fetch('/api/stage',{method:'POST',headers:{'Content-Type':'application/json','x-eventreg-key':session.key},body:JSON.stringify({action,...data}),cache:'no-store'})
@@ -64,6 +75,17 @@ function Picker({session,logout}){
    window.close()
   }catch(e){say(e.message)}finally{setBusy(false)}
  }
+ async function syncCards(){
+  setBusy(true);say('')
+  try{
+   const cards=(manifest?.cards||[]).filter(c=>c.ref.startsWith(event+'/'))
+   if(!cards.length&&!window.confirm('Clear the previous queue-card mapping for this event? No attendance will be changed.'))return
+   const result=await request('syncQueueCards',{event,cards,ceremony:manifest.ceremony})
+   say('Synced '+result.count+' cards. '+result.mismatches+' require Registration IC review. Re-sync after card changes.')
+   window.opener?.postMessage({type:'queue-sync-complete',result},stage)
+  }catch(e){say(e.message)}finally{setBusy(false)}
+ }
+ if(sync)return <main style={{maxWidth:760,margin:'auto',padding:24,display:'block'}}><h1>Sync queue cards to EventReg</h1><p>Choose the matching awardee event. This replaces its previous queue-card mapping with the current Stage Management snapshot. Attendance and nominal rolls are not modified.</p><select aria-label="EventReg event" value={event} onChange={e=>setEvent(e.target.value)} disabled={busy}><option value="">Select event</option>{events.filter(e=>manifest&&(e.queueCeremony===manifest.ceremony||manifest.cards.some(c=>c.ref.startsWith(e.id+'/')))).map(e=><option key={e.id} value={e.id}>{e.name}</option>)}</select><p>{manifest?manifest.cards.filter(c=>c.ref.startsWith(event+'/')).length+' linked cards for selected event':'Waiting for Stage Management…'}</p><p role="status">{msg}</p><button disabled={busy||!event||!manifest} onClick={syncCards}>Confirm sync</button> <button className="secondary" onClick={()=>window.close()}>Close</button></main>
  return <main style={{maxWidth:760,margin:'auto',padding:24,display:'block'}}>
   <button style={{float:'right'}} onClick={()=>logout()}>Sign out</button>
   <h1>Queue cards</h1><p>Choose the presentations that require a card. Only matching names, UGs and selected presentations will be sent to Stage Management with a record reference for duplicate checks.</p>
