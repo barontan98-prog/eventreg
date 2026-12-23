@@ -216,13 +216,16 @@ await check('v0.32 two devices share a counter selection, card verification is r
   ev.inviter_label='Awardee';ev.workspace_config={...load(path.join(root,'app/workspace-config.js')).workspacePreset(),features:{queueCards:true,qrCodes:false},queueCardManifest:{syncedAt:'2026-12-23T00:00:00Z',cards:[{id:t.id,serial:12,digest:hash(token),name:t.name,ug:'Guest',awards:['Service Award']}]}};delete ev.attendance_config;
   Object.assign(counter,{desk_revision:0,desk_state:{},categories:[],status:'Open'});
   const request=(action,extra={})=>invoke(action,'registration',{counter_id:C1,...extra});
-  assert.equal((await request('counterSelectQueue',{id:t.id,revision:0})).body.status,'queue_selected');
+  const selected=await request('counterSelectQueue',{id:t.id,revision:0});assert.equal(selected.body.status,'queue_selected');assert.equal(selected.body.deskUpdate.trainee.queue_serial,'SL-00012');
+  const pulse=await request('counterSession',{pulse:true});assert.equal(pulse.status,200);assert.equal(pulse.body.trainee.id,t.id);assert.equal(pulse.body.sharedDesk.id,t.id);assert(!('trainees' in pulse.body));assert(!('rows' in pulse.body));assert(!JSON.stringify(pulse.body).includes(hash(token)));
+  const before=mutations.length;await request('counterSession',{pulse:true});assert(!mutations.slice(before).some(x=>x[0]==='registration_counters'&&x[1]==='update'));
+  assert.equal((await invoke('counterSession','registration',{counter_id:C2,pulse:true})).status,403);
   const onOtherDevice=await request('counterSession');assert.equal(onOtherDevice.body.sharedDesk.id,t.id);assert.equal(onOtherDevice.body.trainees.find(r=>r.id===t.id).queue_serial,'SL-00012');
   assert.equal(onOtherDevice.body.event.workspace_config.queueCardManifest,undefined);
   assert.equal((await request('counterTrainee',{id:t.id,revision:1})).body.status,'queue_changed');
   assert.equal((await request('counterQueueVerify',{id:t.id,revision:1,token:'wrong'})).body.status,'queue_wrong');
   assert.equal((await request('counterQueueVerify',{id:t.id,revision:1,token})).body.status,'queue_changed');
-  assert.equal((await request('counterQueueVerify',{id:t.id,revision:2,token})).body.status,'queue_verified');
+  const checked=await request('counterQueueVerify',{id:t.id,revision:2,token});assert.equal(checked.body.status,'queue_verified');assert.equal(checked.body.deskUpdate.sharedDesk.status,'queue_verified');assert.equal((await request('counterSession',{pulse:true})).body.sharedDesk.status,'queue_verified');
   const verified=await request('counterSession');assert.equal(verified.body.sharedDesk.status,'queue_verified');assert(!JSON.stringify(verified.body).includes(hash(token)));
   assert.equal((await invoke('counterSelectQueue','registration',{counter_id:C2,id:t.id,revision:0})).status,403);
   assert.equal((await request('counterTrainee',{id:t.id,revision:3})).body.status,'success');

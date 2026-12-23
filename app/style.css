@@ -464,3 +464,23 @@ body.report-stack-moving,body.report-stack-moving *{cursor:grabbing!important;us
 .desk-queue-serial{display:flex;flex-direction:column;gap:6px;margin:12px 0;padding:16px;border:1px solid #41434d;background:#22232a;border-radius:8px}
 .desk-queue-serial strong{font-size:clamp(1.6rem,3vw,2.3rem);font-weight:700;letter-spacing:.04em;color:#e8e9f0}
 .desk-queue-serial span,.desk-queue-serial small{color:#b7b8c5}
+
+/* v0.33: aligned counter controls and responsive phone scanning. */
+.checkin-desk .desk-heading{align-items:center;margin-top:0}
+.checkin-desk .desk-heading h2{margin:0}
+.checkin-desk .toolbar{align-items:center;flex-wrap:wrap}
+.checkin-desk .desk-search .fields{align-items:end}
+.checkin-desk .desk-search .fields label{margin-bottom:0}
+.checkin-desk .desk-scan-form{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px;margin:14px 0}
+.checkin-desk .desk-scan-form label{flex:1 1 210px;min-width:0;max-width:420px;margin:0}
+.checkin-desk .desk-scan-form input,.checkin-desk .desk-scan-form button{height:42px;min-height:42px;margin:0;box-sizing:border-box}
+.checkin-desk .desk-scan-form button{flex:0 0 auto;white-space:nowrap}
+.checkin-desk .desk-queue-verify h3{margin:0 0 12px}
+.checkin-desk .desk-queue-verify p{line-height:1.5}
+.checkin-desk .desk-queue-verify [role=status]{padding:10px 12px;border-radius:7px}
+.checkin-desk .desk-camera{display:grid;gap:10px;max-width:480px;margin:14px 0}
+.checkin-desk .desk-camera-header{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.checkin-desk .desk-camera-header>span{font-size:13px;color:var(--muted)}
+.checkin-desk .desk-camera video{display:block;width:100%;aspect-ratio:4/3;max-height:360px;object-fit:contain;border:1px solid var(--line);border-radius:8px}
+.checkin-desk .desk-camera video[hidden]{display:none}
+@media(max-width:600px){.checkin-desk .desk-scan-form label{flex-basis:100%;max-width:none}.checkin-desk .desk-scan-form button{flex:1 1 120px;white-space:normal}.checkin-desk .desk-camera{max-width:none}.checkin-desk .desk-heading{gap:8px}}

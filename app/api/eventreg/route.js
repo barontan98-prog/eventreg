@@ -48,7 +48,7 @@ async function handle(req,audit){try{
  }
  if(!uuid.test(b.event||''))return fail('Invalid event');
  if(actor&&!eventAccess(actor,b.event))return fail('Not authorised for this event',403);
- const e=ok(await db.from('events').select('*').eq('id',b.event).single());
+ const e=ok(await db.from('events').select(a==='counterSession'&&b.pulse===true?'id,workspace_config,inviter_label,attendance_config,categories,roster_fields,allow_station_links':'*').eq('id',b.event).single());
  if(a==='workspaceSave'){
   if(!admin)return fail('Event Coordinator only',403);
   const title=b.inviterLabel===undefined?e.inviter_label:str(b.inviterLabel,40);
@@ -103,11 +103,21 @@ async function handle(req,audit){try{
  const currentDesk=c=>{const state=c?.desk_state||{};return state.completedAt&&Date.now()-Date.parse(state.completedAt)>=5000?{}:state};
  const publicDesk=(c,ts)=>{const state=currentDesk(c),t=ts.find(t=>t.id===state.id),card=cardsById.get(t?.id);if(!t)return {id:null,revision:c?.desk_revision??0};const valid=!!card&&state.status==='queue_verified'&&state.snapshot===manifest?.syncedAt&&state.digest===card?.digest&&!cardDifferences(t,card).length;return {id:t.id,revision:c.desk_revision,status:valid?'queue_verified':state.status==='queue_verified'?'queue_changed':state.status||'',card:state.card||null,differences:state.differences||[],completedAt:state.completedAt||null};};
  const setDesk=async(c,state)=>{const updated=ok(await db.from('registration_counters').update({desk_state:state,desk_revision:c.desk_revision+1}).eq('id',c.id).eq('event_id',e.id).eq('desk_revision',c.desk_revision).eq('credential_hash',c.credential_hash).eq('status','Open').eq('archived',false).select().maybeSingle());return updated};
+ const queueTrainee=t=>({...t,queue_serial:cardsById.has(t.id)?serialLabel(cardsById.get(t.id).serial):null});
+ const deskUpdate=(c,t)=>({counter:counterPublic(c),queueEnabled,queueCardSync:manifest?.syncedAt||null,sharedDesk:queueEnabled&&c.status==='Open'?publicDesk(c,t?[t]:[]):null,trainee:t?queueTrainee(t):null});
+ const deskPulse=async c=>{
+  const state=currentDesk(c);let info=null;
+  if(queueEnabled&&c.status==='Open'&&config.participant.enabled&&uuid.test(state.id||'')){
+   const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('id',state.id).maybeSingle());
+   if(t){const v=rosterAttendance(t,e);if(!c.categories?.length||c.categories.includes(v.category))info=v;}
+  }
+  return deskUpdate(c,info);
+ };
  const deskData=async(c=null)=>{
-  const roster=await all(db,'trainees',e.id),names=new Map(roster.map(t=>[t.id,t.name])),rows=await all(db,'guests',e.id);
+  const [roster,rows]=await Promise.all([all(db,'trainees',e.id),all(db,'guests',e.id)]),names=new Map(roster.map(t=>[t.id,t.name]));
   const allowed=x=>!c?.categories?.length||c.categories.includes(x.category), open=!c||c.status==='Open';
   const rosterInfo=roster.map(t=>rosterAttendance(t,e)),byInviter=new Map(rosterInfo.map(t=>[t.id,t])),allInviters=rosterInfo.filter(allowed),ts=config.participant.enabled?allInviters:[],gs=rows.filter(g=>allowed(g)&&activeGuest(config,g.category));
-  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories,attendance_config:config,workspace_config:workspaceConfig(e)},sharedDesk:queueEnabled&&c&&open?publicDesk(c,ts):null,queueCardSync:manifest?.syncedAt||null,inviters:open?allInviters.map(({id,name})=>({id,name})):[],expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>({...attendanceGuest(g,names),inviter_info:guestGroup(config,g.category)?.showInviter?inviterSummary(byInviter.get(g.trainee_id)):null})):[],trainees:open?ts.map(t=>({...t,queue_serial:cardsById.has(t.id)?serialLabel(cardsById.get(t.id).serial):null})):[]};
+  return {counter:c?counterPublic(c):null,event:{...safeEvent(e),categories:c?.categories?.length?c.categories:e.categories,attendance_config:config,workspace_config:workspaceConfig(e)},sharedDesk:queueEnabled&&c&&open?publicDesk(c,ts):null,queueCardSync:manifest?.syncedAt||null,inviters:open?allInviters.map(({id,name})=>({id,name})):[],expected:gs.length+ts.length,arrived:gs.filter(g=>g.arrived_at).length+ts.filter(t=>t.arrived_at).length,own:c?gs.filter(g=>g.arrived_at&&g.counter_id===c.id).length+ts.filter(t=>t.arrived_at&&t.counter_id===c.id).length:0,rows:open?gs.map(g=>({...attendanceGuest(g,names),inviter_info:guestGroup(config,g.category)?.showInviter?inviterSummary(byInviter.get(g.trainee_id)):null})):[],trainees:open?ts.map(queueTrainee):[]};
  };
  const deskWrite=async(c=null)=>{
   const station=c?.name||str(b.counter,80)||'Counter';
@@ -119,20 +129,20 @@ async function handle(req,audit){try{
    const code=participantToken(b.token);if(!uuid.test(code||''))return Response.json({status:'invalid'});
    const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('code',code).maybeSingle());if(!t)return Response.json({status:'invalid'});
    const info=rosterAttendance(t,e);if(c?.categories?.length&&!c.categories.includes(info.category))return Response.json({status:'wrong_category'});
-   if(queueEnabled&&c){const state=currentDesk(c);if(state.id!==t.id||state.completedAt){const changed=await setDesk(c,{id:t.id});if(!changed)return Response.json({status:'queue_changed'});}}
+   if(queueEnabled&&c){const state=currentDesk(c);let selected=c;if(state.id!==t.id||state.completedAt){selected=await setDesk(c,{id:t.id});if(!selected)return Response.json({status:'queue_changed'});}return Response.json({status:'verify',trainee:info,deskUpdate:deskUpdate(selected,info)});}
    return Response.json({status:'verify',trainee:info});
   }
   if(a==='counterSelectQueue'){
    if(!queueEnabled||!c||!config.participant.enabled)return Response.json({status:'disabled'});
    if(c.status!=='Open')return Response.json({status:'closed'});
    if(b.revision!==c.desk_revision)return Response.json({status:'queue_changed'});
-   if(b.id===null){const changed=await setDesk(c,{});return Response.json({status:changed?'queue_selected':'queue_changed'});}
+   if(b.id===null){const changed=await setDesk(c,{});return Response.json({status:changed?'queue_selected':'queue_changed',...(changed?{deskUpdate:deskUpdate(changed,null)}:{})});}
    if(!uuid.test(b.id||''))return Response.json({status:'invalid'});
    const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('id',b.id).maybeSingle());if(!t)return Response.json({status:'invalid'});
    const info=rosterAttendance(t,e);if(c.categories?.length&&!c.categories.includes(info.category))return Response.json({status:'wrong_category'});
    const state=currentDesk(c);
-   if(state.id===t.id&&!state.completedAt)return Response.json({status:'queue_selected'});
-   const changed=await setDesk(c,{id:t.id});return Response.json({status:changed?'queue_selected':'queue_changed'});
+   if(state.id===t.id&&!state.completedAt)return Response.json({status:'queue_selected',deskUpdate:deskUpdate(c,info)});
+   const changed=await setDesk(c,{id:t.id});return Response.json({status:changed?'queue_selected':'queue_changed',...(changed?{deskUpdate:deskUpdate(changed,info)}:{})});
   }
   if(a==='deskQueueVerify'||a==='counterQueueVerify'){
    if(!queueEnabled||!config.participant.enabled)return Response.json({status:'disabled'});
@@ -141,7 +151,7 @@ async function handle(req,audit){try{
    const t=ok(await db.from('trainees').select('*').eq('event_id',e.id).eq('id',b.id).maybeSingle());if(!t)return Response.json({status:'invalid'});
    const info=rosterAttendance(t,e);if(c?.categories?.length&&!c.categories.includes(info.category))return Response.json({status:'wrong_category'});
    const card=cardsById.get(t.id),result=verifyCard(info,card,b.token,hash);
-   if(c){const state=currentDesk(c);if(state.id!==t.id||state.completedAt||b.revision!==c.desk_revision)return Response.json({status:'queue_changed'});const changed=await setDesk(c,{id:t.id,status:result.status,card:result.card||null,differences:result.differences||[],snapshot:manifest?.syncedAt||null,digest:result.status==='queue_verified'?card.digest:null});if(!changed)return Response.json({status:'queue_changed'});}
+   if(c){const state=currentDesk(c);if(state.id!==t.id||state.completedAt||b.revision!==c.desk_revision)return Response.json({status:'queue_changed'});const changed=await setDesk(c,{id:t.id,status:result.status,card:result.card||null,differences:result.differences||[],snapshot:manifest?.syncedAt||null,digest:result.status==='queue_verified'?card.digest:null});if(!changed)return Response.json({status:'queue_changed'});return Response.json({...result,deskUpdate:deskUpdate(changed,info)});}
    return Response.json(result);
   }
   if(a==='deskMark'||a==='counterTrainee'||a==='deskUndoTrainee'){
@@ -184,8 +194,12 @@ async function handle(req,audit){try{
   if(!c)return fail('Invalid or revoked counter link',401);
   if(namedCounter(c)&&(!actor||actor.managed_counter||!isEventManager(actor)&&actor.role!=='registration_ic'))return fail('Registration IC counter requires an assigned named account',403);
   if(a==='counterSession'){
-   const touched=ok(await db.from('registration_counters').update({last_seen:new Date().toISOString()}).eq('id',c.id).eq('credential_hash',digest).eq('archived',false).select().maybeSingle());if(!touched)return fail('Counter link revoked',401);
-   return Response.json(await deskData(touched));
+   // Heartbeat at most every 12 seconds; fast reads do not rewrite the counter.
+   let current=c;
+   if(!c.last_seen||Date.now()-Date.parse(c.last_seen)>=12000){
+    current=ok(await db.from('registration_counters').update({last_seen:new Date().toISOString()}).eq('id',c.id).eq('credential_hash',digest).eq('archived',false).select().maybeSingle());if(!current)return fail('Counter link revoked',401);
+   }
+   return Response.json(b.pulse===true?await deskPulse(current):await deskData(current));
   }
   if(a==='counterTrainee'||a==='counterWalkin'||a==='counterResolve'||a==='counterQueueVerify'||a==='counterSelectQueue')return await deskWrite(c);
   let token=b.token,method=b.method==='Manual'?'Manual':'QR';if(method==='QR'&&!qrToolsEnabled(e))return Response.json({status:'qr_disabled'});if(method==='Manual'){if(!uuid.test(b.id||''))return fail('Invalid guest');const g=ok(await db.from('guests').select('token').eq('event_id',e.id).eq('id',b.id).maybeSingle());token=g?.token;}
